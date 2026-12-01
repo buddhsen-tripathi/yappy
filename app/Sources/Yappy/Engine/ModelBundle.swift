@@ -1,0 +1,78 @@
+import Foundation
+
+/// A compiled Parakeet TDT export (`train/export_coreml.sh` + `train/compact_encoder.py`):
+/// Preprocessor, Encoder_v2, Decoder and JointDecisionv3 `.mlmodelc`, the vocabulary,
+/// and optionally `decoding.json` (the bundle's boosting profile).
+struct ModelBundle: Sendable {
+    static let modelNames = ["Preprocessor", "Encoder_v2", "Decoder", "JointDecisionv3"]
+
+    let url: URL
+    let vocabulary: [String]
+    let profile: DecodingProfile?
+
+    var name: String { url.lastPathComponent }
+
+    func model(_ name: String) -> URL { url.appending(path: "\(name).mlmodelc") }
+
+    init(url: URL) throws {
+        let fm = FileManager.default
+        for name in Self.modelNames where !fm.fileExists(atPath: url.appending(path: "\(name).mlmodelc").path) {
+            throw ModelBundleError.missing("\(name).mlmodelc", in: url)
+        }
+        let vocabURL = url.appending(path: "parakeet_v3_vocab.json")
+        guard let data = try? Data(contentsOf: vocabURL),
+              let map = try? JSONDecoder().decode([String: String].self, from: data) else {
+            throw ModelBundleError.missing("parakeet_v3_vocab.json", in: url)
+        }
+        vocabulary = try (0..<map.count).map { i in
+            guard let piece = map[String(i)] else { throw ModelBundleError.badVocabulary }
+            return piece
+        }
+        let profileURL = url.appending(path: "decoding.json")
+        profile = (try? Data(contentsOf: profileURL)).flatMap { try? JSONDecoder().decode(DecodingProfile.self, from: $0) }
+        self.url = url
+    }
+
+    /// Where to look for the model, in order:
+    /// 1. `defaults write <bundle id> modelPath <dir>` (or the `YAPPY_MODEL_PATH` environment variable)
+    /// 2. `YappyModelPath` in Info.plist (`app/run.sh` points it at the repo's `exports/tier1_v1-coreml`)
+    /// 3. `~/Library/Application Support/Yappy/Models/tier1_v1-coreml`
+    /// 4. `exports/tier1_v1-coreml` or `../exports/tier1_v1-coreml` from the working directory (`swift run`)
+    static func candidateURLs() -> [URL] {
+        var paths: [String] = []
+        if let path = UserDefaults.standard.string(forKey: "modelPath") { paths.append(path) }
+        if let path = ProcessInfo.processInfo.environment["YAPPY_MODEL_PATH"] { paths.append(path) }
+        if let path = Bundle.main.object(forInfoDictionaryKey: "YappyModelPath") as? String { paths.append(path) }
+        var urls = paths.map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            urls.append(support.appending(path: "Yappy/Models/tier1_v1-coreml"))
+        }
+        let cwd = URL(filePath: FileManager.default.currentDirectoryPath)
+        urls.append(cwd.appending(path: "exports/tier1_v1-coreml"))
+        urls.append(cwd.appending(path: "../exports/tier1_v1-coreml").standardizedFileURL)
+        return urls
+    }
+
+    /// The first candidate that holds a complete bundle.
+    static func locate() throws -> ModelBundle {
+        let candidates = candidateURLs()
+        for url in candidates {
+            if let bundle = try? ModelBundle(url: url) { return bundle }
+        }
+        throw ModelBundleError.notFound(candidates)
+    }
+}
+
+enum ModelBundleError: LocalizedError {
+    case missing(String, in: URL)
+    case badVocabulary
+    case notFound([URL])
+
+    var errorDescription: String? {
+        switch self {
+        case .missing(let file, let url): "\(file) is missing from \(url.path)"
+        case .badVocabulary: "parakeet_v3_vocab.json has gaps"
+        case .notFound(let urls): "No model bundle found. Looked in: " + urls.map(\.path).joined(separator: ", ")
+        }
+    }
+}

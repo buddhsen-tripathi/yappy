@@ -1,0 +1,1700 @@
+[
+ {
+  "text": "Send the report to Maria tomorrow morning. Press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "Send the report to Maria tomorrow morning",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "The new line of products launches on Monday.",
+  "pauses": null,
+  "expect": {
+   "text": "The new line of products launches on Monday.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Happy birthday Sam, see you tonight.",
+  "pauses": null,
+  "expect": {
+   "text": "Happy birthday Sam, see you tonight.",
+   "actions": []
+  }
+ },
+ {
+  "text": "I was so happy to search for the answer myself.",
+  "pauses": null,
+  "expect": {
+   "text": "I was so happy to search for the answer myself.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Please press the button on the left when you arrive.",
+  "pauses": null,
+  "expect": {
+   "text": "Please press the button on the left when you arrive.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yesterday we went to the market and it was very busy.",
+  "pauses": null,
+  "expect": {
+   "text": "Yesterday we went to the market and it was very busy.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Send it to Sam, press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "Send it to Sam",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it to Sam",
+  "pauses": null,
+  "expect": {
+   "text": "Send it to Sam",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks a lot new line press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Thanks a lot",
+   "actions": [
+    {
+     "kind": "new_line",
+     "arg": ""
+    },
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Thanks a lot",
+  "pauses": null,
+  "expect": {
+   "text": "Thanks a lot",
+   "actions": []
+  }
+ },
+ {
+  "text": "That's the first point. New paragraph.",
+  "pauses": null,
+  "expect": {
+   "text": "That's the first point",
+   "actions": [
+    {
+     "kind": "new_paragraph",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "That's the first point",
+  "pauses": null,
+  "expect": {
+   "text": "That's the first point",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yap he",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Happy new year everyone",
+  "pauses": null,
+  "expect": {
+   "text": "Happy new year everyone",
+   "actions": []
+  }
+ },
+ {
+  "text": "the invoice from",
+  "pauses": null,
+  "expect": {
+   "text": "the invoice from",
+   "actions": []
+  }
+ },
+ {
+  "text": "You happy? Search the invoice from Logos.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from Logos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappi, Search the invoice from Logos.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from Logos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappie, search the invoice from Logos.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from Logos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yapi search the invoice from logos",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from logos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy! Search the invoice from Logos.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from Logos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it to Sam press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Send it to Sam",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Can you please press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Can you please",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send the report to Maria tomorrow morning",
+  "pauses": null,
+  "expect": {
+   "text": "Send the report to Maria tomorrow morning",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yep, I will send it later.",
+  "pauses": null,
+  "expect": {
+   "text": "Yep, I will send it later.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yeti is a mythical creature.",
+  "pauses": null,
+  "expect": {
+   "text": "Yeti is a mythical creature.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Happy holidays to the whole team.",
+  "pauses": null,
+  "expect": {
+   "text": "Happy holidays to the whole team.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Here is your present.",
+  "pauses": null,
+  "expect": {
+   "text": "Here is your present.",
+   "actions": []
+  }
+ },
+ {
+  "text": "I need to present.",
+  "pauses": null,
+  "expect": {
+   "text": "I need to present.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, presenter.",
+  "pauses": null,
+  "expect": {
+   "text": "Thanks so much, see you tomorrow, presenter.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow",
+  "pauses": null,
+  "expect": {
+   "text": "Thanks so much, see you tomorrow",
+   "actions": []
+  }
+ },
+ {
+  "text": "Press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "press the enter key",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "okay that's all, press inter",
+  "pauses": null,
+  "expect": {
+   "text": "okay that's all",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Scratch that.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "delete_last",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, search this.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "this"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappi search the invoice from Lagos",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the invoice from Lagos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy answer",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, what did Maria say about the deadline?",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "what did Maria say about the deadline?"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy tell me when the flight is",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "when the flight is"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy make it more formal",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "make it more formal"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy translate this to Spanish",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to Spanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Uh, okay Yappy search flights to Madrid",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "flights to Madrid"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Happy new year everyone",
+  "pauses": null,
+  "expect": {
+   "text": "Happy new year everyone",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yappy serch the contract",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the contract"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy ansver this",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "this"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy press tab",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "tab"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy undo",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "undo",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it to Sam",
+  "pauses": null,
+  "expect": {
+   "text": "Send it to Sam",
+   "actions": []
+  }
+ },
+ {
+  "text": "Can you please press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Can you please",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Jabi, search this.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "this"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yepy translate this to Spanish.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to Spanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "JAPY TRANSLATE THIS TO SPANISH",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "TRANSLATE THIS TO SPANISH"
+    }
+   ]
+  }
+ },
+ {
+  "text": "JAPYMAKE IT MORE FORMAL.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "make IT MORE FORMAL"
+    }
+   ]
+  }
+ },
+ {
+  "text": "YEPISORCH ZECONTRIC FROM LEBOS",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "ZECONTRIC FROM LEBOS"
+    }
+   ]
+  }
+ },
+ {
+  "text": "YAPI ON DO!",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "undo",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Happy Ancer.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yaby, Enzver.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "Enzver"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yati translate this to satanish.",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to satanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "the invoice from Lagos",
+  "pauses": null,
+  "expect": {
+   "text": "the invoice from Lagos",
+   "actions": []
+  }
+ },
+ {
+  "text": "what did Maria say about the deadline?",
+  "pauses": null,
+  "expect": {
+   "text": "what did Maria say about the deadline?",
+   "actions": []
+  }
+ },
+ {
+  "text": "when the flight is",
+  "pauses": null,
+  "expect": {
+   "text": "when the flight is",
+   "actions": []
+  }
+ },
+ {
+  "text": "make it more formal",
+  "pauses": null,
+  "expect": {
+   "text": "make it more formal",
+   "actions": []
+  }
+ },
+ {
+  "text": "translate this to Spanish",
+  "pauses": null,
+  "expect": {
+   "text": "translate this to Spanish",
+   "actions": []
+  }
+ },
+ {
+  "text": "flights to Madrid",
+  "pauses": null,
+  "expect": {
+   "text": "flights to Madrid",
+   "actions": []
+  }
+ },
+ {
+  "text": " search this",
+  "pauses": null,
+  "expect": {
+   "text": "search this",
+   "actions": []
+  }
+ },
+ {
+  "text": " search this",
+  "pauses": null,
+  "expect": {
+   "text": "search this",
+   "actions": []
+  }
+ },
+ {
+  "text": "the contract",
+  "pauses": null,
+  "expect": {
+   "text": "the contract",
+   "actions": []
+  }
+ },
+ {
+  "text": "press enter",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Send it",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "I told her to press enter",
+  "pauses": null,
+  "expect": {
+   "text": "I told her to",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "I need to present",
+  "pauses": null,
+  "expect": {
+   "text": "I need to present",
+   "actions": []
+  }
+ },
+ {
+  "text": "Best regards, new paragraph",
+  "pauses": null,
+  "expect": {
+   "text": "Best regards",
+   "actions": [
+    {
+     "kind": "new_paragraph",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Happy birthday Sam, have a great day",
+  "pauses": null,
+  "expect": {
+   "text": "Happy birthday Sam, have a great day",
+   "actions": []
+  }
+ },
+ {
+  "text": "I was so happy to search for the answer myself",
+  "pauses": null,
+  "expect": {
+   "text": "I was so happy to search for the answer myself",
+   "actions": []
+  }
+ },
+ {
+  "text": "I will send the invoice tonight, press enter",
+  "pauses": null,
+  "expect": {
+   "text": "I will send the invoice tonight",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Please delete that file from the shared folder before Friday",
+  "pauses": null,
+  "expect": {
+   "text": "Please delete that file from the shared folder before Friday",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, press enter",
+  "pauses": null,
+  "expect": {
+   "text": "Thanks so much, see you tomorrow",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "That is the first point, new line",
+  "pauses": null,
+  "expect": {
+   "text": "That is the first point",
+   "actions": [
+    {
+     "kind": "new_line",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "The new line of phones launches on Monday",
+  "pauses": null,
+  "expect": {
+   "text": "The new line of phones launches on Monday",
+   "actions": []
+  }
+ },
+ {
+  "text": "To submit the form you just press enter",
+  "pauses": null,
+  "expect": {
+   "text": "To submit the form you just",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy make it more formal",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "make it more formal"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy search the contract from Lagos",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the contract from Lagos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy translate this to Spanish",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to Spanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy undo",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "undo",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy what did Maria say about the deadline",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "what did Maria say about the deadline"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, answer",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, search this",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "this"
+    }
+   ]
+  }
+ },
+ {
+  "text": "press enter",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "press tab",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "tab"
+    }
+   ]
+  }
+ },
+ {
+  "text": "scratch that",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "delete_last",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it to Sam press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "Send it to Sam",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Can you please press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "Can you please press enter",
+   "actions": []
+  }
+ },
+ {
+  "text": "press enter",
+  "pauses": [
+   0.0,
+   0.02
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send it press enter",
+  "pauses": [
+   0.0,
+   0.1
+  ],
+  "expect": {
+   "text": "Send it",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Send the report to Maria tomorrow morning. Press enter.",
+  "pauses": [
+   0.0,
+   0.03,
+   0.02,
+   0.0,
+   0.0,
+   0.0,
+   0.09,
+   0.23,
+   0.2
+  ],
+  "expect": {
+   "text": "Send the report to Maria tomorrow morning",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "I told her to press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.2,
+   0.1
+  ],
+  "expect": {
+   "text": "I told her to press enter",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, presenter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.45
+  ],
+  "expect": {
+   "text": "Thanks so much, see you tomorrow",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, presenter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05
+  ],
+  "expect": {
+   "text": "Thanks so much, see you tomorrow, presenter.",
+   "actions": []
+  }
+ },
+ {
+  "text": "Here is your present it",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.5,
+   0.1
+  ],
+  "expect": {
+   "text": "Here is your",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Best regards, new paragraph",
+  "pauses": [
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "Best regards, new paragraph",
+   "actions": []
+  }
+ },
+ {
+  "text": "Best regards, new paragraph",
+  "pauses": [
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "Best regards",
+   "actions": [
+    {
+     "kind": "new_paragraph",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "Happy birthday Sam, have a great day",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "Happy birthday Sam, have a great day",
+   "actions": []
+  }
+ },
+ {
+  "text": "Happy birthday Sam, have a great day",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "Happy birthday Sam, have a great day",
+   "actions": []
+  }
+ },
+ {
+  "text": "I was so happy to search for the answer myself",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "I was so happy to search for the answer myself",
+   "actions": []
+  }
+ },
+ {
+  "text": "I was so happy to search for the answer myself",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "I was so happy to search for the answer myself",
+   "actions": []
+  }
+ },
+ {
+  "text": "I will send the invoice tonight, press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "I will send the invoice tonight, press enter",
+   "actions": []
+  }
+ },
+ {
+  "text": "I will send the invoice tonight, press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "I will send the invoice tonight",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Please delete that file from the shared folder before Friday",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "Please delete that file from the shared folder before Friday",
+   "actions": []
+  }
+ },
+ {
+  "text": "Please delete that file from the shared folder before Friday",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "Please delete that file from the shared folder before Friday",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "Thanks so much, see you tomorrow, press enter",
+   "actions": []
+  }
+ },
+ {
+  "text": "Thanks so much, see you tomorrow, press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "Thanks so much, see you tomorrow",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "That is the first point, new line",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "That is the first point, new line",
+   "actions": []
+  }
+ },
+ {
+  "text": "That is the first point, new line",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "That is the first point",
+   "actions": [
+    {
+     "kind": "new_line",
+     "arg": ""
+    }
+   ]
+  }
+ },
+ {
+  "text": "The new line of phones launches on Monday",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "The new line of phones launches on Monday",
+   "actions": []
+  }
+ },
+ {
+  "text": "The new line of phones launches on Monday",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "The new line of phones launches on Monday",
+   "actions": []
+  }
+ },
+ {
+  "text": "To submit the form you just press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "To submit the form you just press enter",
+   "actions": []
+  }
+ },
+ {
+  "text": "To submit the form you just press enter",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "To submit the form you just",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy make it more formal",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "make it more formal"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy make it more formal",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "make it more formal"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy search the contract from Lagos",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the contract from Lagos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy search the contract from Lagos",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "the contract from Lagos"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy translate this to Spanish",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to Spanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy translate this to Spanish",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "translate this to Spanish"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy what did Maria say about the deadline",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "what did Maria say about the deadline"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy what did Maria say about the deadline",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "what did Maria say about the deadline"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, search this",
+  "pauses": [
+   0.0,
+   0.05,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "this"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, search this",
+  "pauses": [
+   0.0,
+   0.4,
+   0.05
+  ],
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "search",
+     "arg": "this"
+    }
+   ]
+  }
+ }
+]

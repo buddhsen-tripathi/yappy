@@ -1,0 +1,252 @@
+{
+ "bundle": "exports/tier1_v1-coreml",
+ "decoding": {
+  "wake_weight": 0,
+  "command_weight": 3
+ },
+ "clips": [
+  {
+   "clip": "data/commands_synth/native_us_00.wav",
+   "text": "Thanks so much. See you tomorrow. Press enter.",
+   "words": [
+    {
+     "text": "Thanks",
+     "start": 0.0,
+     "end": 0.48
+    },
+    {
+     "text": "so",
+     "start": 0.48,
+     "end": 0.72
+    },
+    {
+     "text": "much.",
+     "start": 0.72,
+     "end": 1.12
+    },
+    {
+     "text": "See",
+     "start": 1.12,
+     "end": 1.44
+    },
+    {
+     "text": "you",
+     "start": 1.44,
+     "end": 1.68
+    },
+    {
+     "text": "tomorrow.",
+     "start": 1.68,
+     "end": 2.4
+    },
+    {
+     "text": "Press",
+     "start": 2.4,
+     "end": 2.88
+    },
+    {
+     "text": "enter.",
+     "start": 2.88,
+     "end": 3.2800000000000002
+    }
+   ],
+   "pauses": [
+    0.0,
+    0.04,
+    0.03,
+    0.23,
+    0.0,
+    0.0,
+    0.39,
+    0.11
+   ],
+   "route": {
+    "text": "Thanks so much. See you tomorrow",
+    "actions": [
+     {
+      "kind": "press_key",
+      "arg": "enter"
+     }
+    ]
+   }
+  },
+  {
+   "clip": "data/commands_synth/native_us_08.wav",
+   "text": "Yappy, search the contract from logos.",
+   "words": [
+    {
+     "text": "Yappy,",
+     "start": 0.0,
+     "end": 0.56
+    },
+    {
+     "text": "search",
+     "start": 0.56,
+     "end": 0.8
+    },
+    {
+     "text": "the",
+     "start": 0.88,
+     "end": 0.96
+    },
+    {
+     "text": "contract",
+     "start": 0.96,
+     "end": 1.36
+    },
+    {
+     "text": "from",
+     "start": 1.36,
+     "end": 1.6
+    },
+    {
+     "text": "logos.",
+     "start": 1.6,
+     "end": 2.32
+    }
+   ],
+   "pauses": [
+    0.0,
+    0.01,
+    0.03,
+    0.0,
+    0.11,
+    0.05
+   ],
+   "route": {
+    "text": "",
+    "actions": [
+     {
+      "kind": "search",
+      "arg": "the contract from logos"
+     }
+    ]
+   }
+  },
+  {
+   "clip": "data/commands_synth/native_us_16.wav",
+   "text": "To submit the form you just press enter.",
+   "words": [
+    {
+     "text": "To",
+     "start": 0.0,
+     "end": 0.24
+    },
+    {
+     "text": "submit",
+     "start": 0.24,
+     "end": 0.56
+    },
+    {
+     "text": "the",
+     "start": 0.56,
+     "end": 0.72
+    },
+    {
+     "text": "form",
+     "start": 0.72,
+     "end": 0.96
+    },
+    {
+     "text": "you",
+     "start": 0.96,
+     "end": 1.2
+    },
+    {
+     "text": "just",
+     "start": 1.2,
+     "end": 1.36
+    },
+    {
+     "text": "press",
+     "start": 1.36,
+     "end": 1.76
+    },
+    {
+     "text": "enter.",
+     "start": 1.76,
+     "end": 2.16
+    }
+   ],
+   "pauses": [
+    0.0,
+    0.0,
+    0.05,
+    0.05,
+    0.0,
+    0.0,
+    0.08,
+    0.0
+   ],
+   "route": {
+    "text": "To submit the form you just press enter.",
+    "actions": []
+   }
+  },
+  {
+   "clip": "data/commands_synth/spanish_mx_10.wav",
+   "text": "Yappy, what did Maria say about the deadline?",
+   "words": [
+    {
+     "text": "Yappy,",
+     "start": 0.0,
+     "end": 0.48
+    },
+    {
+     "text": "what",
+     "start": 0.56,
+     "end": 0.72
+    },
+    {
+     "text": "did",
+     "start": 0.72,
+     "end": 0.88
+    },
+    {
+     "text": "Maria",
+     "start": 0.88,
+     "end": 1.44
+    },
+    {
+     "text": "say",
+     "start": 1.44,
+     "end": 1.68
+    },
+    {
+     "text": "about",
+     "start": 1.68,
+     "end": 1.84
+    },
+    {
+     "text": "the",
+     "start": 1.84,
+     "end": 2.08
+    },
+    {
+     "text": "deadline?",
+     "start": 2.08,
+     "end": 2.88
+    }
+   ],
+   "pauses": [
+    0.0,
+    0.08,
+    0.03,
+    0.04,
+    0.07,
+    0.0,
+    0.07,
+    0.03
+   ],
+   "route": {
+    "text": "",
+    "actions": [
+     {
+      "kind": "ask",
+      "arg": "what did Maria say about the deadline?"
+     }
+    ]
+   }
+  }
+ ]
+}

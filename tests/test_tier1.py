@@ -312,6 +312,11 @@ def test_top_checkpoints_falls_back_to_filenames(tmp_path):
 
     assert [Path(p).name for p in top_checkpoints(T, 2)] == ["r--val_wer=0.1100-step=60.ckpt",
                                                            "r--val_wer=0.1200-step=30.ckpt"]
+    # A stale best_k_models (restored from an older checkpoint's callback state) must not hide newer files.
+    cb.best_k_models = {str(tmp_path / "r--val_wer=0.1200-step=30.ckpt"): 0.11999}
+    assert [Path(p).name for p in top_checkpoints(T, 5)] == ["r--val_wer=0.1100-step=60.ckpt",
+                                                           "r--val_wer=0.1200-step=30.ckpt",
+                                                           "r--val_wer=0.1300-step=90.ckpt"]
 
 
 def test_afrispeech_mirror_rowgroup_arrays_and_accent_filter(tmp_path):

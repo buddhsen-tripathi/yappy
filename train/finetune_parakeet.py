@@ -325,15 +325,20 @@ def top_checkpoints(trainer, k: int) -> list[str]:
     cb = next((c for c in trainer.callbacks if isinstance(c, ModelCheckpoint) and c.monitor == "val_wer"), None)
     if cb is None:
         return []
-    ranked = [(float(s), str(p)) for p, s in cb.best_k_models.items() if Path(p).exists()]
-    if len(ranked) < 2 and cb.dirpath:
-        # NeMo's callback can leave best_k_models empty after fit (seen with NeMo 2.7 + lightning 2.4):
-        # rank the saved top-k files by the val_wer in their names instead ("-last" is a duplicate).
+    # best_k_models is not trustworthy after fit with NeMo 2.7 + lightning 2.4: it can be empty, or
+    # restored from the best checkpoint's own callback state (tier1_v1: the soup missed the two later
+    # top-5 files). The top-k files on disk are the truth; rank them by the val_wer in their names
+    # ("-last" duplicates another checkpoint), preferring the exact score when the callback has one.
+    score: dict[str, float] = {}
+    if cb.dirpath:
         for p in Path(cb.dirpath).glob("*.ckpt"):
             m = re.search(r"val_wer=([0-9.]+)-step=\d+\.ckpt$", p.name)
             if m and not p.name.endswith("-last.ckpt"):
-                ranked.append((float(m.group(1)), str(p)))
-    return [p for _, p in sorted(set(ranked))[:k]]
+                score[str(p.resolve())] = float(m.group(1))
+    for p, s in cb.best_k_models.items():
+        if Path(p).exists() and not str(p).endswith("-last.ckpt"):
+            score[str(Path(p).resolve())] = float(s)
+    return [p for p, _ in sorted(score.items(), key=lambda kv: (kv[1], kv[0]))[:k]]
 
 
 def average_checkpoints(paths: list[str]) -> dict:

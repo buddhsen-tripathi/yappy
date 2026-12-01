@@ -179,6 +179,7 @@ def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boo
         "commands": run_commands(None),
         "commands_english": run_commands(None, english_only=True),
         "supports_boost": boost,
+        "decoding": getattr(model, "decoding", None) or {},
     }
     if extra:
         result["extra"] = run_set(extra)
@@ -304,6 +305,13 @@ def report(run_dir: Path) -> str:
           "model can't switch language. Phrases = decoding-time boosting of \"Yappy\" "
           f"(+{boosting.WAKE_WEIGHT:g}) and the command phrases (+{boosting.COMMAND_WEIGHT:g}). "
           "Both live in `yappy/boosting.py`."]
+    custom = [m for m in results if m.get("decoding")]
+    for m in custom:
+        d = m["decoding"]
+        L += ["", f"{m['model']} ships its own decoding profile (`decoding.json`): \"Yappy\" "
+              f"+{d.get('wake_weight', boosting.WAKE_WEIGHT):g}, command phrases "
+              f"+{d.get('command_weight', boosting.COMMAND_WEIGHT):g}. Its \"English-only\" row is the "
+              "same model with no phrase boost at all."]
     no_boost = [m["model"] for m in results if m.get("supports_boost") is False]
     if no_boost:
         L += ["", f"No phrase boosting for {', '.join(no_boost)}: parakeet-mlx's beam decoder adds the boost to "

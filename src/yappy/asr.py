@@ -140,6 +140,9 @@ class ParakeetCoreML:
 
     def __init__(self, name: str, encoder: str = "Encoder_v2", root: Path | None = None):
         self.name, self.encoder_name, self.root = name, encoder, root
+        # Per-bundle decoding profile (boost weights); absent = the defaults in yappy/boosting.py.
+        prof = root / "decoding.json" if root else None
+        self.decoding = json.loads(prof.read_text()) if prof and prof.exists() else {}
 
     @cached_property
     def _models(self):
@@ -168,6 +171,9 @@ class ParakeetCoreML:
         from yappy import boosting
 
         m = self._models
+        if keyterms and self.decoding:
+            keyterms = boosting.apply_profile(keyterms, self.decoding.get("wake_weight"),
+                                              self.decoding.get("command_weight"))
         booster = boosting.machine(keyterms, m["vocab"], english_only)
         tokens: list[tuple[str, float, float]] = []
         # Booster state carries across windows, so the wake-word anchor means "start of the utterance".

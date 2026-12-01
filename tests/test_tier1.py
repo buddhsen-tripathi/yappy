@@ -363,3 +363,16 @@ def test_project_fixes_shouting_and_falls_back_when_hyp_is_unrelated():
     assert out == "The cat sat on the mat." and ov == 0.0
     assert project("BP 230/170 on presentation, most likely from HTN .", "")[0] == \
         "BP 230/170 on presentation, most likely from HTN."
+
+
+def test_wise_ft_interpolate():
+    torch = pytest.importorskip("torch")
+    from wise_ft import interpolate
+
+    tuned = {"w": torch.full((2,), 1.0), "n": torch.tensor(5)}
+    base = {"w": torch.full((2,), 3.0), "n": torch.tensor(9)}
+    out = interpolate(tuned, base, 0.7)
+    assert torch.allclose(out["w"], torch.full((2,), 1.6)) and int(out["n"]) == 5
+    with pytest.raises(ValueError):
+        interpolate({"w": torch.zeros(2)}, {"v": torch.zeros(2)}, 0.5)
+

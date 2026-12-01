@@ -349,20 +349,43 @@ def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, mi
 # LibriSpeech-PC (punctuated clean English replay)
 # ----------------------------------------------------------------------------
 
-LSPC_MANIFESTS = "https://openslr.elda.org/resources/145/manifests.tar.gz"
-LIBRISPEECH = "https://openslr.elda.org/resources/12/{subset}.tar.gz"
+# OpenSLR mirrors come and go (elda stopped answering and us.openslr.org has a bad certificate, Dec 2026),
+# so try each in turn.
+OPENSLR_MIRRORS = ("https://www.openslr.org", "https://openslr.trmal.net", "https://openslr.elda.org")
+LSPC_MANIFESTS = "/resources/145/manifests.tar.gz"
+LIBRISPEECH = "/resources/12/{subset}.tar.gz"
 
 
-def _fetch(url: str, dst: Path) -> Path:
+def _fetch(path: str, dst: Path, mirrors=OPENSLR_MIRRORS, timeout: float = 60) -> Path:
+    """Download mirror + path to dst. A stalled socket times out and the next mirror is tried."""
     import urllib.request
 
-    if not dst.exists():
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dst.with_suffix(dst.suffix + ".part")
+    if dst.exists():
+        return dst
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(dst.suffix + ".part")
+    errors = []
+    for base in mirrors:
+        url = base + path
         print(f"  downloading {url}", flush=True)
-        urllib.request.urlretrieve(url, tmp)
-        tmp.rename(dst)
-    return dst
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:
+                total = int(r.headers.get("Content-Length") or 0)
+                done, step = 0, 100 << 20
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+                    done += len(chunk)
+                    if done % step < len(chunk):
+                        print(f"    {done >> 20} / {total >> 20 or '?'} MB", flush=True)
+            if total and tmp.stat().st_size != total:
+                raise OSError(f"truncated: {tmp.stat().st_size} of {total} bytes")
+            tmp.rename(dst)
+            return dst
+        except Exception as e:  # noqa: BLE001  (try the next mirror)
+            errors.append(f"{base}: {e}")
+            print(f"    failed ({e}); trying the next mirror", flush=True)
+            tmp.unlink(missing_ok=True)
+    raise RuntimeError("all mirrors failed:\n  " + "\n  ".join(errors))
 
 
 def build_librispeech_pc(root: Path, train_subsets=("train-clean-100", "train-clean-360"),

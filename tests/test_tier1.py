@@ -333,3 +333,28 @@ def test_afrispeech_mirror_rowgroup_arrays_and_accent_filter(tmp_path):
     out = sources._afrispeech_rowgroup((str(f), 0, str(tmp_path)))
     assert [r["spk"] for r in out] == ["s1"]  # Yoruba counts even when living abroad; Swahili does not
     assert out[0]["d"] == pytest.approx(2.0) and (tmp_path / out[0]["rel"]).exists()
+
+
+# -- punctuation / casing projection ---------------------------------------------------
+
+
+def test_project_takes_format_from_hyp_and_words_from_ref():
+    from yappy.tier1.punct import project
+
+    ref = "in my last intervention I would I would also link to what Mrs Burs has said to Mr McCreevy"
+    hyp = "In my last intervention, I would I would also link to what Ms Bires has said to Mr McCreevy."
+    out, ov = project(ref, hyp)
+    assert out == "In my last intervention, I would I would also link to what Mrs Burs has said to Mr McCreevy."
+    assert ov > 0.8
+    assert project("Will we ever forget it", "Will we ever forget it?")[0] == "Will we ever forget it?"
+
+
+def test_project_fixes_shouting_and_falls_back_when_hyp_is_unrelated():
+    from yappy.tier1.punct import project
+
+    out, _ = project("INJECTABLE, INJECTION TIGAN, 100MG/ML. BP stable", "injectable, injection tigan, hundred mg per ml.")
+    assert out.startswith("Injectable, injection tigan,") and "BP stable" in out and out.endswith(".")
+    out, ov = project("the cat sat on the mat", "completely different words here")
+    assert out == "The cat sat on the mat." and ov == 0.0
+    assert project("BP 230/170 on presentation, most likely from HTN .", "")[0] == \
+        "BP 230/170 on presentation, most likely from HTN."

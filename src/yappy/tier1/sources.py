@@ -173,6 +173,69 @@ def build_afrispeech(root: Path, workers: int = 8, splits=("train", "dev", "test
     return _save(root, "afrispeech", out)
 
 
+# Ungated parquet mirrors of AfriSpeech-200 that keep the original metadata (speaker_id, accent, country,
+# official train/validation/test splits). Use while the intronhealth gate is pending; same licence
+# (CC BY-NC-SA 4.0, non-commercial). Yoruba, Igbo and Hausa are the three largest Nigerian accents.
+AFRISPEECH_MIRRORS = ("robello2/afrispeech-yoruba", "robello2/afrispeech-igbo", "robello2/afrispeech-hausa")
+_MIRROR_SPLITS = {"train": "train", "validation": "dev", "dev": "dev", "test": "eval"}
+
+
+def _afrispeech_rowgroup(job: tuple) -> list[dict]:
+    path, rg, root = job
+    import pyarrow.parquet as pq
+
+    out = []
+    for r in pq.ParquetFile(path).read_row_group(rg).to_pylist():
+        if (r.get("country") or "").strip().upper() not in {"NG", "NIGERIA"}:
+            continue
+        text = M.clean_text(r.get("transcript") or r.get("text") or "")
+        audio = r.get("audio") or {}
+        if not text or not audio.get("bytes"):
+            continue
+        accent = (r.get("accent") or "unknown").strip().lower()
+        aid = re.sub(r"[^A-Za-z0-9]+", "_", r.get("audio_id") or r.get("path") or "")[-64:].strip("_")
+        rel = Path("audio/afrispeech") / accent / f"{aid}.flac"
+        try:
+            d = M.convert(audio["bytes"], Path(root) / rel)
+        except Exception:  # noqa: BLE001  (one undecodable clip must not sink the row group)
+            d = None
+        if d:
+            out.append({"rel": str(rel), "text": text, "d": d, "spk": str(r["speaker_id"]).strip(), "accent": accent})
+    return out
+
+
+def build_afrispeech_mirror(root: Path, repos=AFRISPEECH_MIRRORS, workers: int = 16) -> dict[str, list[dict]]:
+    """Nigerian AfriSpeech-200 from the ungated parquet mirrors; same splits and checks as ``build_afrispeech``."""
+    import pyarrow.parquet as pq
+    from huggingface_hub import snapshot_download
+
+    jobs, splits = [], []
+    for repo in repos:
+        local = Path(snapshot_download(repo, repo_type="dataset", allow_patterns=["data/*.parquet"],
+                                       local_dir=root / "raw" / "afrispeech_mirror" / repo.split("/")[1]))
+        for f in sorted(local.glob("data/*.parquet")):
+            split = _MIRROR_SPLITS.get(f.name.split("-")[0])
+            if split is None:
+                continue
+            for rg in range(pq.ParquetFile(f).metadata.num_row_groups):
+                jobs.append((str(f), rg, str(root)))
+                splits.append(split)
+    print(f"  afrispeech mirror: {len(jobs)} row groups from {len(repos)} repos", flush=True)
+    results = M.parallel_map(_afrispeech_rowgroup, jobs, workers, "afrispeech", chunksize=1)
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for split, rows in zip(splits, results):
+        out[split] += [M.row(r["rel"], r["text"], r["d"], f"afrispeech:{r['spk']}", "afrispeech", "nigerian",
+                             accent=r["accent"], mirror=True) for r in rows]
+    held = {r["speaker"] for r in out["dev"] + out["eval"]}
+    overlap = [r for r in out["train"] if r["speaker"] in held]
+    if overlap:
+        print(f"  afrispeech: {len(overlap)} train clips share a speaker with dev/test; dropped", flush=True)
+        out["train"] = [r for r in out["train"] if r["speaker"] not in held]
+    dev_spk = {r["speaker"] for r in out["dev"]}
+    out["eval"] = [r for r in out["eval"] if r["speaker"] not in dev_spk]
+    return _save(root, "afrispeech", out)
+
+
 # ----------------------------------------------------------------------------
 # Common Voice English (accent-filtered; local download from the Mozilla Data Collective)
 # ----------------------------------------------------------------------------

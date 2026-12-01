@@ -320,11 +320,20 @@ def top_checkpoints(trainer, k: int) -> list[str]:
     """Paths of the k best val_wer checkpoints, best first."""
     from lightning.pytorch.callbacks import ModelCheckpoint
 
+    import re
+
     cb = next((c for c in trainer.callbacks if isinstance(c, ModelCheckpoint) and c.monitor == "val_wer"), None)
     if cb is None:
         return []
-    ranked = sorted(cb.best_k_models.items(), key=lambda kv: float(kv[1]))
-    return [p for p, _ in ranked[:k] if Path(p).exists()]
+    ranked = [(float(s), str(p)) for p, s in cb.best_k_models.items() if Path(p).exists()]
+    if len(ranked) < 2 and cb.dirpath:
+        # NeMo's callback can leave best_k_models empty after fit (seen with NeMo 2.7 + lightning 2.4):
+        # rank the saved top-k files by the val_wer in their names instead ("-last" is a duplicate).
+        for p in Path(cb.dirpath).glob("*.ckpt"):
+            m = re.search(r"val_wer=([0-9.]+)-step=\d+\.ckpt$", p.name)
+            if m and not p.name.endswith("-last.ckpt"):
+                ranked.append((float(m.group(1)), str(p)))
+    return [p for _, p in sorted(set(ranked))[:k]]
 
 
 def average_checkpoints(paths: list[str]) -> dict:

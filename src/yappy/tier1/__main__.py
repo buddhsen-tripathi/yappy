@@ -41,6 +41,8 @@ def main() -> None:
     s.add_argument("--splits", nargs="+", default=["train", "dev", "test"])
     s.add_argument("--domains", nargs="+", default=["general", "clinical"])
     s.add_argument("--keep-archives", action="store_true")
+    s.add_argument("--mirror", action="store_true",
+                   help="read the ungated robello2/afrispeech-{yoruba,igbo,hausa} parquet mirrors (gate pending)")
     s = p("commonvoice")
     s.add_argument("--cv-dir", type=Path, required=True)
     s.add_argument("--tsv", default="validated.tsv")
@@ -80,7 +82,10 @@ def main() -> None:
     from yappy.tier1 import sources
 
     if a.cmd == "afrispeech":
-        sources.build_afrispeech(a.root, a.workers, tuple(a.splits), tuple(a.domains), a.keep_archives)
+        if a.mirror:
+            sources.build_afrispeech_mirror(a.root, workers=a.workers)
+        else:
+            sources.build_afrispeech(a.root, a.workers, tuple(a.splits), tuple(a.domains), a.keep_archives)
     elif a.cmd == "commonvoice":
         sources.build_commonvoice(a.root, a.cv_dir, a.workers, a.tsv, a.max_per_speaker)
     elif a.cmd == "l2arctic":

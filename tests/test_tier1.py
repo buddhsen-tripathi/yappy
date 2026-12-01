@@ -294,3 +294,21 @@ def test_average_checkpoints(tmp_path):
     avg = average_checkpoints(paths)
     assert avg["w"].dtype == torch.bfloat16 and torch.allclose(avg["w"].float(), torch.full((2, 2), 3.0))
     assert int(avg["bn.num_batches_tracked"]) == 7  # integer buffers come from the best (first) checkpoint
+
+
+def test_top_checkpoints_falls_back_to_filenames(tmp_path):
+    pytest.importorskip("lightning")
+    from lightning.pytorch.callbacks import ModelCheckpoint
+
+    from finetune_parakeet import top_checkpoints
+
+    for name in ("r--val_wer=0.1200-step=30.ckpt", "r--val_wer=0.1100-step=60.ckpt",
+                 "r--val_wer=0.1100-step=60-last.ckpt", "r--val_wer=0.1300-step=90.ckpt"):
+        (tmp_path / name).write_bytes(b"")
+    cb = ModelCheckpoint(dirpath=str(tmp_path), monitor="val_wer")
+
+    class T:
+        callbacks = [cb]
+
+    assert [Path(p).name for p in top_checkpoints(T, 2)] == ["r--val_wer=0.1100-step=60.ckpt",
+                                                           "r--val_wer=0.1200-step=30.ckpt"]

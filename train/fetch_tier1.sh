@@ -46,13 +46,14 @@ run() {  # name -> builds one source; output goes to $LOGS/<name>.log
     saa)            fetch_zip "$SAA_URL" "$ROOT/raw/saa" \
                       && $PY -m yappy.tier1 saa --root "$ROOT" --saa-dir "$ROOT/raw/saa" ;;
     afrispeech)     $PY -m yappy.tier1 afrispeech --root "$ROOT" --workers 8 ;;
+    afrispeech-mirror) $PY -m yappy.tier1 afrispeech --root "$ROOT" --mirror --workers 20 ;;
     *) echo "unknown job $1"; return 2 ;;
   esac
 }
 
 size_of() {  # bytes under the job's raw + audio dirs, plus its log (progress signal)
   local s
-  s=$(du -sb "$ROOT/raw/$1" "$ROOT/raw/${1//-/_}" "$ROOT/raw/LibriSpeech" "$ROOT/audio/${1//-/}" \
+  s=$(du -sb "$ROOT/raw/$1" "$ROOT/raw/${1//-/_}" "$ROOT/audio/afrispeech" "$ROOT/raw/LibriSpeech" "$ROOT/audio/${1//-/}" \
         "$ROOT/audio/${1//-/_}" "$LOGS/$1.log" ~/.cache/huggingface 2>/dev/null | awk '{t+=$1} END {print t+0}')
   echo "$s"
 }

@@ -261,14 +261,15 @@ def convert(src, dst: Path, max_sec: float = MAX_SEC) -> float | None:
     return write_flac(audio, dst)
 
 
-def parallel_map(fn: Callable, items: list, workers: int, desc: str = "") -> list:
+def parallel_map(fn: Callable, items: list, workers: int, desc: str = "", chunksize: int = 64) -> list:
     """Order-preserving map over a process pool, with progress on stdout."""
     if workers <= 1:
         return [fn(x) for x in items]
     out = []
+    every = 5000 if chunksize > 1 else 25
     with ProcessPoolExecutor(workers) as ex:
-        for i, r in enumerate(ex.map(fn, items, chunksize=64)):
+        for i, r in enumerate(ex.map(fn, items, chunksize=chunksize)):
             out.append(r)
-            if (i + 1) % 5000 == 0:
+            if (i + 1) % every == 0:
                 print(f"  {desc}: {i + 1}/{len(items)}", flush=True)
     return out

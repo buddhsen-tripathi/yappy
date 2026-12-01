@@ -7,6 +7,9 @@
 nemo_toolkit[asr]==2.7.3
 lightning==2.4.0
 lhotse==1.33.0
+# numpy 2.4+ removed np.row_stack, which numba-cuda still registers. numba-cuda itself is installed by
+# setup_gpu.sh because its extra depends on the box's CUDA major (cu12 / cu13).
+numpy<2.4
 # data prep (yappy.tier1)
 soundfile>=0.12
 soxr>=0.5

@@ -231,3 +231,66 @@ def test_command_split_keeps_train_when_voices_share_phrasings():
     assert {"Press enter.", "New line."} <= {r["text"] for r in train} & {r["text"] for r in dev}
     assert len(train) > 0.6 * len(rows) * 17 / 20  # most of the non-held voices' clips survive
     assert not {r["speaker"] for r in dev} & {r["speaker"] for r in train}
+
+
+# -- command share, splicing, leak report ----------------------------------------------
+
+
+def test_mix_commands_frac_sets_share_and_reports_zero_leaks(tmp_path):
+    _small_world(tmp_path)
+    rep = mix.build(tmp_path, {"nigerian": 1.0, "arabic": 0.5}, commands_frac=0.06, commands_max_repeat=50)
+    cmd = rep["groups"]["commands"]
+    assert cmd["share"] == pytest.approx(0.06, abs=0.01)
+    assert cmd["repeat"] > 1
+    assert rep["groups"]["native_replay"]["share"] == pytest.approx(0.18, abs=0.02)
+    assert rep["leaks"] and not any(rep["leaks"].values())
+
+
+def test_spliced_rows_with_held_command_voice_stay_out_of_train():
+    tts = _cmd_rows()
+    train0, dev0 = mix.split_commands(tts)
+    held = {r["speaker"] for r in dev0}
+    free = sorted({r["speaker"] for r in tts} - held)
+    sp = [M.row(f"audio/commands/splice_{i}.flac", f"Real accented speech number {i}. Press enter.", 6.0,
+                f"afrispeech:s{i}", "commands_splice", "commands", cmd_voice=v)
+          for i, v in enumerate([*held, *free[:2]])]
+    train, _ = mix.split_commands(tts + sp)
+    kept = {r["cmd_voice"] for r in train if r["source"] == "commands_splice"}
+    assert kept == set(free[:2])
+
+
+def test_splice_from_bank_without_say(tmp_path):
+    import numpy as np
+
+    from yappy.tier1 import commands
+
+    t = np.linspace(0, 1, 16000, dtype=np.float32)
+    M.write_flac(0.3 * np.sin(2 * np.pi * 220 * t), tmp_path / "audio/commands/bank/press_enter.flac")
+    M.write_jsonl(tmp_path / "commands_bank.jsonl", [{"audio_filepath": "audio/commands/bank/press_enter.flac",
+                                                      "spoken": "press enter", "target": "Press enter.",
+                                                      "voice": "Flo (English (US))", "group": "native",
+                                                      "rate": 190}])
+    M.write_flac(0.2 * np.sin(2 * np.pi * 150 * np.linspace(0, 3, 48000, dtype=np.float32)),
+                 tmp_path / "audio/ng/a.flac")
+    src = tmp_path / "afrispeech_train.jsonl"
+    M.write_jsonl(src, [M.row("audio/ng/a.flac", "I went to the market today", 3.0, "afrispeech:x",
+                              "afrispeech", "nigerian")])
+    rows = commands.splice(tmp_path, 3, [src], workers=1)
+    assert len(rows) == 3 and all(r["text"] == "I went to the market today. Press enter." for r in rows)
+    assert all(r["speaker"] == "afrispeech:x" and r["cmd_voice"] == "tts:Flo (English (US))" for r in rows)
+    assert all(4.0 < r["duration"] < 6.0 for r in rows)
+    assert len(M.read_jsonl(tmp_path / "commands_splice.jsonl")) == 3
+
+
+def test_average_checkpoints(tmp_path):
+    torch = pytest.importorskip("torch")
+    from finetune_parakeet import average_checkpoints
+
+    paths = []
+    for i, w in enumerate((1.0, 2.0, 6.0)):
+        sd = {"w": torch.full((2, 2), w, dtype=torch.bfloat16), "bn.num_batches_tracked": torch.tensor(7 + i)}
+        torch.save({"state_dict": sd, "optimizer_states": []}, tmp_path / f"c{i}.ckpt")
+        paths.append(str(tmp_path / f"c{i}.ckpt"))
+    avg = average_checkpoints(paths)
+    assert avg["w"].dtype == torch.bfloat16 and torch.allclose(avg["w"].float(), torch.full((2, 2), 3.0))
+    assert int(avg["bn.num_batches_tracked"]) == 7  # integer buffers come from the best (first) checkpoint

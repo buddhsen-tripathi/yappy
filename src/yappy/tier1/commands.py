@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -150,30 +151,85 @@ def build(root: Path, n_tts: int = 2500, n_splice: int = 1000, splice_from: list
             d = M.convert(root / rel, root / rel)
             rows.append(M.row(rel, target, d, f"tts:{voice}", "commands_tts", "commands", accent=group))
 
-        if n_splice and splice_from:
-            pool = [(r, m) for m in splice_from for r in M.read_jsonl(m)
-                    if r["group"] in {"nigerian", "spanish", "arabic", "eastern_european"} and r["duration"] <= 12]
-            if not pool:
-                raise ValueError("no accented training rows to splice from")
-            for i in range(n_splice):
-                r, m = rng.choice(pool)
-                spoken, target = rng.choice(TRAILING)
-                group, voice = rng.choice(voices)
-                rel = Path("audio/commands") / f"splice_{i:05d}.flac"
-                if not (root / rel).exists():
-                    speech, sr = M.decode(M.resolve(r, m))
-                    cmd = _say(spoken, voice, rng.randint(150, 230), tmpf)
-                    cmd *= (np.abs(speech).max() + 1e-6) / (np.abs(cmd).max() + 1e-6) * 0.9  # match level
-                    gap = np.zeros(int(rng.uniform(0.25, 0.7) * M.SAMPLE_RATE), np.float32)
-                    M.write_flac(_degrade(np.concatenate([M.to_16k(speech, sr), gap, cmd]), rng), root / rel)
-                d = M.convert(root / rel, root / rel, max_sec=30.0)
-                text = r["text"].rstrip()
-                text = text if text[-1:] in ".?!" else text + "."
-                # The real speaker's id keeps the speaker-disjoint guarantee: their clips are train-only already.
-                rows.append(M.row(rel, f"{text} {target}", d, r["speaker"], "commands_splice", "commands",
-                                  accent=r["group"]))
     M.write_jsonl(root / "commands_train.jsonl", rows)
     print(f"  commands: {M.summary(rows)}", flush=True)
+    render_bank(root)
+    if n_splice and splice_from:
+        rows += splice(root, n_splice, splice_from, seed)
+    return rows
+
+
+BANK_RATES = (160, 190, 220)
+
+
+def render_bank(root: Path, rates=BANK_RATES) -> list[dict]:
+    """Mac only (needs ``say``): every trailing command in every training voice at a few rates.
+
+    ``commands_bank.jsonl`` + ``audio/commands/bank/`` are copied to the GPU box, where
+    ``splice`` attaches them to real accented speech without needing ``say`` (~615 short clips).
+    """
+    _check_voices()
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpf = Path(tmp) / "x.wav"
+        for spoken, target in TRAILING:
+            for group, vs in TRAIN_VOICES.items():
+                for v in vs:
+                    for rate in rates:
+                        slug = re.sub(r"[^a-z0-9]+", "_", f"{spoken}_{v}_{rate}".lower()).strip("_")
+                        rel = Path("audio/commands/bank") / f"{slug}.flac"
+                        if not (root / rel).exists():
+                            M.write_flac(_say(spoken, v, rate, tmpf), root / rel)
+                        rows.append({"audio_filepath": str(rel), "spoken": spoken, "target": target,
+                                     "voice": v, "group": group, "rate": rate})
+    M.write_jsonl(root / "commands_bank.jsonl", rows)
+    print(f"  command bank: {len(rows)} clips", flush=True)
+    return rows
+
+
+def _splice_one(job) -> float | None:
+    src, cmd, dst, gap_s, seed = job
+    rng = random.Random(seed)
+    speech, sr = M.decode(src)
+    speech = M.to_16k(speech, sr)
+    c, csr = M.decode(cmd)
+    c = M.to_16k(c, csr)
+    c = c * (np.abs(speech).max() + 1e-6) / (np.abs(c).max() + 1e-6) * rng.uniform(0.6, 1.0)  # match level
+    gap = np.zeros(int(gap_s * M.SAMPLE_RATE), np.float32)
+    lead = np.zeros(rng.randint(800, 4800), np.float32)
+    M.write_flac(_degrade(np.concatenate([lead, speech, gap, c, lead]), rng), Path(dst))
+    return M.convert(Path(dst), Path(dst), max_sec=30.0)
+
+
+def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, workers: int = 8) -> list[dict]:
+    """Real accented training speech + a trailing command from the bank -> ``commands_splice.jsonl``.
+
+    Runs anywhere (no ``say``): needs ``commands_bank.jsonl`` from ``render_bank``. The real
+    speaker's id is kept (their clips are train-only already, so speaker-disjointness holds) and
+    ``cmd_voice`` records the bank voice, so ``mix`` can keep dev-held TTS voices out of train.
+    """
+    root = Path(root)
+    bank = M.read_jsonl(root / "commands_bank.jsonl")
+    pool = [(r, Path(m)) for m in splice_from for r in M.read_jsonl(Path(m))
+            if r["group"] in {"nigerian", "spanish", "arabic", "eastern_european"} and r["duration"] <= 12]
+    if not pool:
+        raise ValueError(f"no accented training rows to splice from in {splice_from}")
+    rng = random.Random(seed + 1)
+    jobs, metas = [], []
+    for i in range(n_splice):
+        r, m = rng.choice(pool)
+        b = rng.choice(bank)
+        rel = Path("audio/commands") / f"splice_{i:05d}.flac"
+        jobs.append((str(M.resolve(r, m)), str(root / b["audio_filepath"]), str(root / rel),
+                     rng.uniform(0.25, 0.7), seed * 1_000_003 + i))
+        text = r["text"].rstrip()
+        text = text if text[-1:] in ".?!" else text + "."
+        metas.append((rel, f"{text} {b['target']}", r, f"tts:{b['voice']}"))
+    durs = M.parallel_map(_splice_one, jobs, workers, "splice")
+    rows = [M.row(rel, text, d, r["speaker"], "commands_splice", "commands", accent=r["group"], cmd_voice=cv)
+            for (rel, text, r, cv), d in zip(metas, durs) if d]
+    M.write_jsonl(root / "commands_splice.jsonl", rows)
+    print(f"  spliced commands: {M.summary(rows)}", flush=True)
     return rows
 
 

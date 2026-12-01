@@ -38,6 +38,8 @@ DEFAULT_HOURS = {"nigerian": 120.0, "spanish": 60.0, "arabic": 40.0, "eastern_eu
 MAX_REPEAT = 3.0
 REPLAY_FRAC = 0.18  # clean native English, as a share of the final mix (spec: 15-20%)
 COMMANDS_REPEAT = 2
+COMMANDS_FRAC = 0.06  # commands as a share of the final mix when commands_frac is used (spec: 5-7%)
+COMMANDS_MAX_REPEAT = 12.0  # SpecAugment + speed/level variety keep repeats from being memorised
 COMMANDS_DEV_FRAC = 0.15  # share of TTS voices held out of training for dev_commands
 COMMANDS_DEV_TEXT_FRAC = 0.2  # share of long (4+ word) command phrasings held out with them
 DEV_PER_GROUP = 300
@@ -57,10 +59,13 @@ def _load(root: Path) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
             out[split] += rows  # paths are relative to root, like the outputs: no rebase needed
             found.setdefault(source, []).append(split)
             print(f"  loaded {p.name}: {len(rows)} rows", flush=True)
-    cmd = root / "commands_train.jsonl"
-    if cmd.exists():
-        out["train"] += M.read_jsonl(cmd)
-        found["commands"] = ["train"]
+    for name in ("commands_train", "commands_splice"):  # TTS (Mac) and spliced real speech (GPU box)
+        cmd = root / f"{name}.jsonl"
+        if cmd.exists():
+            rows = M.read_jsonl(cmd)
+            out["train"] += rows
+            found.setdefault("commands", []).append(name)
+            print(f"  loaded {cmd.name}: {len(rows)} rows", flush=True)
     return out, found
 
 
@@ -72,7 +77,7 @@ def split_commands(rows: list[dict], dev_frac: float = COMMANDS_DEV_FRAC,
     train (and the 4+ word leak check would then drop most of train). A share of the long
     phrasings is held out too: dev measures new voices AND new wording. Short commands ("Press
     enter.") stay in both: they are the core vocabulary and below the leak check's 4-word floor.
-    Spliced clips (real train speakers) always stay in train.
+    Spliced clips (real train speakers) stay in train unless their command audio is a held voice.
     """
     voices = sorted({r["speaker"] for r in rows if r["source"] == "commands_tts"},
                     key=lambda v: M.bucket(v, "commands-dev"))
@@ -82,7 +87,8 @@ def split_commands(rows: list[dict], dev_frac: float = COMMANDS_DEV_FRAC,
         return len(M.norm_key(r["text"]).split()) >= 4
 
     held_text = {k for r in rows if long(r) and M.bucket(k := M.norm_key(r["text"]), "commands-dev-text") < text_frac}
-    train = [r for r in rows if r["speaker"] not in held and M.norm_key(r["text"]) not in held_text]
+    train = [r for r in rows if r["speaker"] not in held and r.get("cmd_voice") not in held
+             and M.norm_key(r["text"]) not in held_text]
     dev = [r for r in rows if r["speaker"] in held and (not long(r) or M.norm_key(r["text"]) in held_text)]
     return train, dev
 
@@ -112,7 +118,10 @@ def _take_hours(rows: list[dict], hours: float, seed: int, max_repeat: float) ->
 
 def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float = REPLAY_FRAC,
           commands_repeat: int = COMMANDS_REPEAT, max_repeat: float = MAX_REPEAT, seed: int = 0,
-          strict: bool = False, min_replay_hours: float = 0.0) -> dict:
+          strict: bool = False, min_replay_hours: float = 0.0, commands_frac: float | None = None,
+          commands_max_repeat: float = COMMANDS_MAX_REPEAT) -> dict:
+    """``commands_frac`` (e.g. 0.06) sizes command clips as that share of the final mix (upsampled up
+    to ``commands_max_repeat`` x); otherwise every command clip is repeated ``commands_repeat`` times."""
     root = Path(root)
     hours = {**DEFAULT_HOURS, **(hours or {})}
     data, found = _load(root)
@@ -157,10 +166,19 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     empty = [g for g in TARGET_GROUPS if not report["groups"][g]["available_h"]]
     if strict and empty:
         raise ValueError(f"--strict: no training data for {', '.join(empty)} (warnings: {warnings})")
-    cmds = [r for r in train if r["group"] == "commands"] * commands_repeat
+    cmd_pool = [r for r in train if r["group"] == "commands"]
+    if commands_frac:
+        # Final total T = (accented + commands) / (1 - replay_frac); commands = commands_frac * T.
+        cmd_target = commands_frac * M.hours(mix) / max(1e-6, 1 - replay_frac - commands_frac)
+        cmds, cmd_factor = _take_hours(cmd_pool, cmd_target, seed + 50, commands_max_repeat)
+    else:
+        cmds, cmd_factor = cmd_pool * commands_repeat, commands_repeat
     mix += cmds
-    report["groups"]["commands"] = {"used_h": round(M.hours(cmds), 1), "repeat": commands_repeat,
-                                    "clips": len(cmds) // max(1, commands_repeat),
+    report["groups"]["commands"] = {"used_h": round(M.hours(cmds), 1), "repeat": cmd_factor,
+                                    "unique_h": round(M.hours(cmd_pool), 2),
+                                    "sources": {s: sum(r["source"] == s for r in cmd_pool)
+                                                for s in sorted({r["source"] for r in cmd_pool})},
+                                    "clips": len(cmd_pool),
                                     "voices": len({r["speaker"] for r in cmds}),
                                     "dev_voices": sorted({r["speaker"] for r in cmd_dev})}
 
@@ -181,6 +199,7 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     share = M.hours(replay) / total_h if total_h else 0.0
     report["groups"]["native_replay"] = {"available_h": round(M.hours(native), 1), "used_h": round(M.hours(replay), 1),
                                          "share": round(share, 3)}
+    report["groups"]["commands"]["share"] = round(M.hours(cmds) / total_h, 3) if total_h else 0.0
     if total_h and not 0.15 <= share <= 0.20 and not min_replay_hours:
         warnings.append(f"replay is {share:.1%} of the mix (target 15-20%): not enough native data built?")
     if not mix:
@@ -214,14 +233,28 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
             path.unlink(missing_ok=True)
             warnings.append(f"no held-out eval for {g}")
 
-    # Final leak check on what was actually written.
+    # Final leak check on what was actually written: counted, reported, and required to be zero.
+    held_out = dev_rows + data["eval"]
+    held_spk = {r["speaker"] for r in held_out}
+    held_txt = {M.norm_key(r["text"]) for r in held_out if len(r["text"].split()) >= 4}
+    held_prompts = {(r["source"], r["prompt"]) for r in held_out if "prompt" in r}
+    leaks = {
+        "edacc_rows": sum("edacc" in (r["source"] + r["speaker"]).lower() for r in mix + held_out),
+        "train_speakers_in_dev_or_eval": len({r["speaker"] for r in mix} & held_spk),
+        "dev_speakers_in_eval": len({r["speaker"] for r in dev_rows} & {r["speaker"] for r in data["eval"]}),
+        "train_sentences_in_dev_or_eval": sum(M.norm_key(r["text"]) in held_txt for r in mix),
+        "train_prompts_in_dev_or_eval": sum((r["source"], r.get("prompt")) in held_prompts for r in mix),
+        "command_dev_voices_in_train": len({r["speaker"] for r in cmd_dev}
+                                           & {v for r in mix for v in (r["speaker"], r.get("cmd_voice"))}),
+    }
+    assert not any(leaks.values()), f"held-out leak: {leaks}"
     M.assert_speaker_disjoint({"train": mix, "dev": dev_rows, "eval": data["eval"]})
-    held_txt = {M.norm_key(r["text"]) for r in dev_rows + data["eval"] if len(r["text"].split()) >= 4}
-    assert not any(M.norm_key(r["text"]) in held_txt for r in mix), "sentence leak between train and held-out"
 
     report |= {"train": {"clips": len(mix), "hours": round(total_h, 1), "speakers": len({r["speaker"] for r in mix})},
                "dev": M.summary(dev_rows), "eval": evals, "warnings": warnings,
-               "checks": ["no EdAcc", "speaker-disjoint train/dev/eval", "no shared 4+ word sentences"]}
+               "leaks": leaks,
+               "checks": ["no EdAcc", "speaker-disjoint train/dev/eval", "no shared 4+ word sentences",
+                          "no shared L2-ARCTIC prompts", "command dev voices never in train"]}
     (root / "mix_report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     for w in warnings:

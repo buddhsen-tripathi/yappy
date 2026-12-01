@@ -7,10 +7,14 @@ On the training box (Linux, lots of disk):
     python -m yappy.tier1 voxpopuli      --root data/tier1
     python -m yappy.tier1 librispeech-pc --root data/tier1
     python -m yappy.tier1 saa            --root data/tier1 --saa-dir /data/speech-accent-archive
-On the Mac (needs `say`), then rsync data/tier1/audio/commands + commands_train.jsonl over:
-    uv run python -m yappy.tier1 commands --root data/tier1 [--splice-from data/tier1/afrispeech_train.jsonl ...]
+On the Mac (needs `say`): TTS command clips + the trailing-command bank, then rsync
+data/tier1/audio/commands + commands_train.jsonl + commands_bank.jsonl to the box:
+    uv run python -m yappy.tier1 commands --root data/tier1
+    uv run python -m yappy.tier1 commands-bank --root data/tier1     # bank only (TTS clips already built)
+On the box, splice bank commands onto real accented training speech (no `say` needed):
+    python -m yappy.tier1 commands-splice --root data/tier1 --n 3000 --splice-from data/tier1/*_train.jsonl
 Then (any source may be missing; --strict fails if a target accent group is empty):
-    python -m yappy.tier1 mix --root data/tier1 [--hours arabic=30 nigerian=150] [--strict]
+    python -m yappy.tier1 mix --root data/tier1 [--commands-frac 0.06] [--hours arabic=30] [--strict]
 
 Smoke data for the Colab dry run (public, no gated access, ~650 MB): LibriSpeech-PC dev-other as
 train, dev-clean as dev, plus commands_train.jsonl if it was copied into the root:
@@ -47,7 +51,7 @@ def main() -> None:
     s.add_argument("--workers", type=int, default=8)
     s.add_argument("--eval-speakers", nargs="+", default=None, help="held-out speakers (default: YBAA NJS)")
     s = p("voxpopuli")
-    s.add_argument("--per-group", type=int, default=1500)
+    s.add_argument("--per-group", type=int, default=0, help="clips per accent group (0 = all)")
     s = p("librispeech-pc")
     s.add_argument("--train-subsets", nargs="+", default=["train-clean-100", "train-clean-360"])
     s.add_argument("--dev-subset", default="dev-clean")
@@ -57,11 +61,18 @@ def main() -> None:
     s.add_argument("--n-tts", type=int, default=2500)
     s.add_argument("--n-splice", type=int, default=1000)
     s.add_argument("--splice-from", type=Path, nargs="*", default=[])
+    p("commands-bank")
+    s = p("commands-splice")
+    s.add_argument("--n", type=int, default=3000)
+    s.add_argument("--splice-from", type=Path, nargs="+", required=True)
+    s.add_argument("--workers", type=int, default=16)
     s = p("mix")
     s.add_argument("--hours", nargs="*", default=[], help="group=hours overrides, e.g. arabic=30")
     s.add_argument("--replay-frac", type=float, default=0.18)
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--strict", action="store_true", help="fail if a target accent group has no data")
+    s.add_argument("--commands-frac", type=float, default=0.06,
+                   help="command clips as a share of the final mix (0 = repeat each clip twice)")
     p("smoke-data")
     a = ap.parse_args()
     a.root.mkdir(parents=True, exist_ok=True)
@@ -87,11 +98,20 @@ def main() -> None:
         if a.n_splice and not a.splice_from:
             print("no --splice-from manifests: building TTS clips only", flush=True)
         commands.build(a.root, a.n_tts, a.n_splice if a.splice_from else 0, a.splice_from)
+    elif a.cmd == "commands-bank":
+        from yappy.tier1 import commands
+
+        commands.render_bank(a.root)
+    elif a.cmd == "commands-splice":
+        from yappy.tier1 import commands
+
+        src = [m for m in a.splice_from if not m.name.startswith("commands_")]
+        commands.splice(a.root, a.n, src, workers=a.workers)
     elif a.cmd == "mix":
         from yappy.tier1 import mix
 
         hours = {k: float(v) for k, v in (h.split("=") for h in a.hours)}
-        mix.build(a.root, hours, a.replay_frac, seed=a.seed, strict=a.strict)
+        mix.build(a.root, hours, a.replay_frac, seed=a.seed, strict=a.strict, commands_frac=a.commands_frac or None)
     elif a.cmd == "smoke-data":
         from yappy.tier1 import mix
 

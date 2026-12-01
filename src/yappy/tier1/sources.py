@@ -65,6 +65,18 @@ def _pick(cols: list[str], *names: str) -> str:
     raise KeyError(f"none of {names} in columns {cols}")
 
 
+def _dev_eval_by_speaker(rows: list[dict], tag: str, dev_frac: float = 0.5) -> dict[str, list[dict]]:
+    """Split a held-out-only source into dev and eval by speaker hash (never train).
+
+    L2-ARCTIC has no dev speakers and Common Voice may be missing, so without this the Spanish,
+    Arabic and Eastern European dev sets (per-group val WER during training) would be empty.
+    """
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for r in rows:
+        out["dev" if M.bucket(r["speaker"], f"{tag}-dev") < dev_frac else "eval"].append(r)
+    return out
+
+
 # ----------------------------------------------------------------------------
 # AfriSpeech-200 (Nigerian)
 # ----------------------------------------------------------------------------
@@ -290,7 +302,7 @@ def build_l2arctic(root: Path, l2_dir: Path, workers: int = 8, eval_speakers=L2A
 
 
 # ----------------------------------------------------------------------------
-# VoxPopuli en_accented (eval only)
+# VoxPopuli en_accented (speaker split: train / dev / eval)
 # ----------------------------------------------------------------------------
 
 VOX_GROUPS = {"en_es": "spanish", "en_pl": "eastern_european", "en_ro": "eastern_european",
@@ -299,9 +311,14 @@ VOX_GROUPS = {"en_es": "spanish", "en_pl": "eastern_european", "en_ro": "eastern
               "en_et": "eastern_european"}  # en_de/fr/it/nl/fi -> other_l2
 
 
-def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, min_words: int = 4,
-                    include_other: bool = False) -> dict[str, list[dict]]:
-    """VoxPopuli accented-English test set as extra held-out eval (Spanish, Eastern European).
+def build_voxpopuli(root: Path, per_group: int = 0, per_speaker: int = 200, min_words: int = 4,
+                    include_other: bool = True, train_frac: float = 0.6, dev_frac: float = 0.2,
+                    ) -> dict[str, list[dict]]:
+    """VoxPopuli accented-English test set (CC0), split by speaker: 60% train, 20% dev, 20% eval.
+
+    It is the only public Eastern European-accented English that needs no login (L2-ARCTIC has no
+    Eastern European speakers; Common Voice needs a Mozilla Data Collective account). ``per_group``
+    0 keeps every clip; ``per_speaker`` caps how much one MEP contributes.
 
     Reads the text columns first, then only the row groups holding the chosen
     clips, so a capped build downloads a fraction of the 5 GB.
@@ -328,7 +345,7 @@ def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, mi
     for g in sorted({r["group"] for r in cand}):
         rs = M.cap_per_speaker([r for r in cand if r["group"] == g], per_speaker)
         rs.sort(key=lambda r: M.bucket(r["audio_filepath"]))
-        chosen += rs[:per_group]
+        chosen += rs[:per_group] if per_group else rs
     want: dict[tuple, dict[str, dict]] = {}
     for r in chosen:
         want.setdefault(r.pop("_loc"), {})[Path(r["audio_filepath"]).stem] = r
@@ -342,7 +359,11 @@ def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, mi
             d = M.convert(x["audio"]["bytes"], root / r["audio_filepath"])
             if d:
                 rows.append({**r, "duration": round(d, 3)})
-    return _save(root, "voxpopuli", {"train": [], "dev": [], "eval": rows})
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for r in rows:
+        b = M.bucket(r["speaker"], "voxpopuli-split")
+        out["train" if b < train_frac else "dev" if b < train_frac + dev_frac else "eval"].append(r)
+    return _save(root, "voxpopuli", out)
 
 
 # ----------------------------------------------------------------------------
@@ -350,8 +371,10 @@ def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, mi
 # ----------------------------------------------------------------------------
 
 # OpenSLR mirrors come and go (elda stopped answering and us.openslr.org has a bad certificate, Dec 2026),
-# so try each in turn.
-OPENSLR_MIRRORS = ("https://www.openslr.org", "https://openslr.trmal.net", "https://openslr.elda.org")
+# so try each in turn. magicdatatech redirects to the Hugging Face CDN: ~47 MB/s from a cloud box vs
+# ~0.5 MB/s from www / trmal.
+OPENSLR_MIRRORS = ("https://openslr.magicdatatech.com", "https://www.openslr.org", "https://openslr.trmal.net",
+                   "https://openslr.elda.org")
 LSPC_MANIFESTS = "/resources/145/manifests.tar.gz"
 LIBRISPEECH = "/resources/12/{subset}.tar.gz"
 
@@ -420,7 +443,7 @@ def build_librispeech_pc(root: Path, train_subsets=("train-clean-100", "train-cl
 
 
 # ----------------------------------------------------------------------------
-# Speech Accent Archive (eval only)
+# Speech Accent Archive (held out: dev + eval speakers, never train)
 # ----------------------------------------------------------------------------
 
 SAA_TEXT = ("Please call Stella. Ask her to bring these things with her from the store: six spoons of fresh "
@@ -439,7 +462,7 @@ SAA_GROUPS = {
 
 
 def build_saa(root: Path, saa_dir: Path) -> dict[str, list[dict]]:
-    """Speech Accent Archive (Kaggle ``rtatman/speech-accent-archive``) as extra held-out eval.
+    """Speech Accent Archive (Kaggle ``rtatman/speech-accent-archive``), held out: half the speakers dev, half eval.
 
     Every speaker reads the same ~25 s paragraph. Nigerian = a Nigerian L1, or
     born in Nigeria. Never used for training (and the paragraph is checked to
@@ -463,4 +486,4 @@ def build_saa(root: Path, saa_dir: Path) -> dict[str, list[dict]]:
         d = M.convert(str(src), root / rel, max_sec=60.0)  # the paragraph runs ~20-40 s
         if d:
             out.append(M.row(rel, SAA_TEXT, d, f"saa:{r.get('speakerid') or src.stem}", "saa", g, l1=lang))
-    return _save(root, "saa", {"train": [], "dev": [], "eval": out})
+    return _save(root, "saa", _dev_eval_by_speaker(out, "saa"))

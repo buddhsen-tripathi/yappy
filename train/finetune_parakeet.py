@@ -76,6 +76,9 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--no-spec-augment", action="store_true")
     ap.add_argument("--wandb", default="", help="W&B project name (optional)")
     ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--soup", type=int, default=5,
+                    help="also try the weight average of the top-K val_wer checkpoints; it is exported only "
+                         "if it validates better than the single best checkpoint (0 or 1 = off)")
     a = ap.parse_args()
     if a.smoke:
         a.preset, a.run = "smoke", a.run + "_smoke"
@@ -239,7 +242,7 @@ def main() -> None:
         "wandb_logger_kwargs": {"project": a.wandb, "name": a.run} if a.wandb else None,
         "create_checkpoint_callback": True,
         "checkpoint_callback_params": {
-            "monitor": "val_wer", "mode": "min", "save_top_k": 3, "save_last": True,
+            "monitor": "val_wer", "mode": "min", "save_top_k": max(3, a.soup), "save_last": True,
             "always_save_nemo": True, "save_best_model": True, "filename": f"{a.run}--{{val_wer:.4f}}-{{step}}",
         },
         "resume_if_exists": not a.smoke, "resume_ignore_no_checkpoint": True,
@@ -262,12 +265,29 @@ def main() -> None:
         print(f"WARNING: re-validated val_wer {final:.4f} != checkpoint's {best_wer:.4f}; check the reload",
               flush=True)
 
+    # Checkpoint averaging ("soup"): free at inference time; kept only if it validates better.
+    selected, soup = "best_checkpoint", None
+    paths = top_checkpoints(trainer, a.soup) if a.soup > 1 else []
+    if len(paths) > 1:
+        best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        model.load_state_dict(average_checkpoints(paths), strict=True)
+        print(f"validating the average of the top {len(paths)} checkpoints:", flush=True)
+        trainer.validate(model)
+        soup_groups = per_group.history[-1]
+        soup = {"checkpoints": paths, "val_wer": float(soup_groups["val_wer"]), "groups": soup_groups}
+        if soup["val_wer"] < final:
+            selected, final_groups, final = "soup", soup_groups, soup["val_wer"]
+        else:
+            model.load_state_dict(best_state, strict=True)
+        print(f"soup val_wer {soup['val_wer']:.4f} vs best checkpoint {best_wer:.4f}: exporting {selected}",
+              flush=True)
+
     nemo_path = Path(log_dir) / f"{a.run}_best.nemo"
     if trainer.is_global_zero:
         model.save_to(str(nemo_path))
         (Path(log_dir) / "best.json").write_text(json.dumps({
             "nemo": str(nemo_path), "checkpoint": best_path, "step": best_step,
-            "val_wer": final, "val_wer_at_checkpoint": best_wer,
+            "val_wer": final, "val_wer_at_checkpoint": best_wer, "selected": selected, "soup": soup,
             "best": final_groups, "baseline": baseline,
         }, indent=1))
         (Path(log_dir) / "val_history.json").write_text(json.dumps(per_group.history, indent=1))
@@ -294,6 +314,38 @@ def load_best(trainer, model) -> tuple[str, float, int | None]:
     if step is None and (m := re.search(r"step=(\d+)", cb.best_model_path)):
         step = int(m.group(1))
     return cb.best_model_path, float(cb.best_model_score), step
+
+
+def top_checkpoints(trainer, k: int) -> list[str]:
+    """Paths of the k best val_wer checkpoints, best first."""
+    from lightning.pytorch.callbacks import ModelCheckpoint
+
+    cb = next((c for c in trainer.callbacks if isinstance(c, ModelCheckpoint) and c.monitor == "val_wer"), None)
+    if cb is None:
+        return []
+    ranked = sorted(cb.best_k_models.items(), key=lambda kv: float(kv[1]))
+    return [p for p, _ in ranked[:k] if Path(p).exists()]
+
+
+def average_checkpoints(paths: list[str]) -> dict:
+    """Element-wise mean of the floating-point weights (in float64, cast back); other buffers from the first."""
+    import torch
+
+    acc, dtypes = None, {}
+    for p in paths:
+        sd = torch.load(p, map_location="cpu", weights_only=False)
+        sd = sd.get("state_dict", sd)
+        if acc is None:
+            dtypes = {k: v.dtype for k, v in sd.items()}
+            acc = {k: v.double() if v.is_floating_point() else v.clone() for k, v in sd.items()}
+        else:
+            if sd.keys() != acc.keys():
+                raise ValueError(f"{p}: state_dict keys differ from {paths[0]}")
+            for k, v in sd.items():
+                if v.is_floating_point():
+                    acc[k] += v.double()
+        del sd
+    return {k: (v / len(paths)).to(dtypes[k]) if v.is_floating_point() else v for k, v in acc.items()}
 
 
 def freeze(model, n_layers: int) -> list[str]:
@@ -407,4 +459,8 @@ def smoke_checks(model, dev_m: Path, nemo_path: Path) -> None:
 
 if __name__ == "__main__":
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    # torch >= 2.6 loads with weights_only=True by default; NeMo 2.7's checkpoint callback reloads the
+    # best .ckpt (which holds omegaconf DictConfig) without opting out, so the run dies at the first
+    # checkpoint (seen with torch 2.14). Every checkpoint loaded here is one this run just wrote.
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
     main()

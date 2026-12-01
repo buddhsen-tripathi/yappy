@@ -38,6 +38,7 @@ if ! "$PY" -c "import nemo.collections.asr, coremltools, scipy.sparse.linalg" 2>
     | sed -E 's/^scipy==.*/scipy==1.16.3/' > "$REQS"
   rm -rf "$VENV" && uv venv -q -p 3.11 "$VENV"
   uv pip install -q --python "$PY" -r "$REQS"
+  uv pip install -q --python "$PY" kmeans1d==0.5.1  # deterministic palettes (train/compact_encoder.py)
   rm -f "$REQS"
 fi
 

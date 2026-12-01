@@ -17,6 +17,7 @@ This machine has 16 GB of RAM, so models over ~1B parameters are refused.
 
 from __future__ import annotations
 
+import collections
 import glob
 import json
 from dataclasses import dataclass, field
@@ -143,6 +144,8 @@ class ParakeetCoreML:
         # Per-bundle decoding profile (boost weights); absent = the defaults in yappy/boosting.py.
         prof = root / "decoding.json" if root else None
         self.decoding = json.loads(prof.read_text()) if prof and prof.exists() else {}
+        # Recent encoder inputs per encoder function, kept alive (see transcribe).
+        self._held = collections.defaultdict(lambda: collections.deque(maxlen=4))
 
     @cached_property
     def _models(self):
@@ -156,7 +159,7 @@ class ParakeetCoreML:
         load = lambda n, u: ct.models.CompiledMLModel(str(root / f"{n}.mlmodelc"), compute_units=u)
         vocab_map = json.loads((root / "parakeet_v3_vocab.json").read_text())
         vocab = [vocab_map[str(i)] for i in range(len(vocab_map))]
-        return {
+        models = {
             "pre": load("Preprocessor", cu.CPU_ONLY),
             "enc": load(self.encoder_name, cu.CPU_AND_NE),
             # Per-step models are tiny; the CPU avoids per-call Neural Engine dispatch overhead.
@@ -164,6 +167,16 @@ class ParakeetCoreML:
             "joint": load("JointDecisionv3", cu.CPU_ONLY),
             "vocab": vocab,
         }
+        # Two-bucket encoder (train/compact_encoder.py): a "short" function traced on a shorter
+        # window shares the weights; short clips skip most of the 15 s padding.
+        buckets = root / "buckets.json"
+        if buckets.exists():
+            short = json.loads(buckets.read_text()).get("short")
+            if short:
+                models["enc_short"] = ct.models.CompiledMLModel(
+                    str(root / f"{self.encoder_name}.mlmodelc"), compute_units=cu.CPU_AND_NE, function_name="short")
+                models["short_samples"] = int(short["seconds"] * SAMPLE_RATE)
+        return models
 
     def transcribe(self, audio: np.ndarray, keyterms=None, english_only: bool = False) -> Transcript:
         from parakeet_mlx.boost import advance
@@ -185,7 +198,20 @@ class ParakeetCoreML:
             x = np.zeros((1, WINDOW), np.float32)
             x[0, :n] = seg
             pre = m["pre"].predict({"audio_signal": x, "audio_length": np.array([n], np.int32)})
-            enc = m["enc"].predict({"mel": pre["mel"], "mel_length": pre["mel_length"]})
+            mel, which = pre["mel"], "enc"
+            if "enc_short" in m and n <= m["short_samples"]:
+                # Per-feature normalization only sees valid frames, so the first frames of the
+                # zero-padded 15 s mel are the short window's mel (hop 160, centered STFT: +1).
+                mel = np.ascontiguousarray(mel[:, :, : m["short_samples"] // 160 + 1])
+                which = "enc_short"
+            inputs = {"mel": mel, "mel_length": pre["mel_length"]}
+            if "enc_short" in m:
+                # With two Neural Engine models, CoreML resets the idle one's inputs on its own queue
+                # and coremltools then frees the Python objects there, without the GIL: heap
+                # corruption, segfaults. The lingering inputs are each model's latest ones; holding
+                # them keeps that release a plain decref. Lab-only: Swift has no Python objects here.
+                self._held[which].append(inputs)
+            enc = m[which].predict(inputs)
             frames = enc["encoder"].astype(np.float32)  # [1, 1024, T]
             T = int(enc["encoder_length"][0])
             for tok, t0, t1 in self._decode(frames, T, booster, advance):

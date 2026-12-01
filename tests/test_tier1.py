@@ -376,3 +376,14 @@ def test_wise_ft_interpolate():
     with pytest.raises(ValueError):
         interpolate({"w": torch.zeros(2)}, {"v": torch.zeros(2)}, 0.5)
 
+
+def test_compact_encoder_selects_middle_ffn_weights():
+    from compact_encoder import ffn_weights
+
+    names = [f"encoder_layers_{i}_feed_forward{f}_linear{l}_weight_to_fp16"
+             for i in range(6) for f in (1, 2) for l in (1, 2)]
+    names += ["encoder_layers_3_self_attn_linear_q_weight_to_fp16", "encoder_pre_encode_out_weight_to_fp16",
+              "encoder_layers_3_conv_depthwise_conv_weight_to_fp16"]
+    picked = ffn_weights(names, n_layers=6, keep_edge=2)
+    assert len(picked) == 8  # layers 2 and 3, four FFN matrices each
+    assert all("feed_forward" in n and ("_2_" in n or "_3_" in n) for n in picked)

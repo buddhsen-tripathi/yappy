@@ -242,13 +242,20 @@ L2ARCTIC_SPEAKERS = {
                  "BWC", "LXC", "NCC", "TXHC",       # Mandarin
                  "HQTV", "PNV", "THV", "TLV"],      # Vietnamese
 }
-# One man and one woman held out for Arabic; one Spanish speaker (EdAcc already covers Spanish).
-L2ARCTIC_EVAL = ("YBAA", "ZHAA", "NJS")
+# Arabic-accented English is scarce in public data: L2-ARCTIC's 4 Arabic speakers are the only real
+# Arabic training audio we have (GLOBE/Common Voice have ~0 Arabic-labelled speakers). So only one
+# Arabic speaker is held out; Arabic eval breadth comes from the Speech Accent Archive (~100 Arabic
+# speakers, eval-only) and EdAcc. One Spanish speaker is held out (EdAcc already covers Spanish).
+L2ARCTIC_EVAL = ("YBAA", "NJS")
 
 
 def build_l2arctic(root: Path, l2_dir: Path, workers: int = 8, eval_speakers=L2ARCTIC_EVAL,
                    eval_prompt_frac: float = 0.25) -> dict[str, list[dict]]:
     """L2-ARCTIC (``<l2_dir>/<SPK>/wav/*.wav`` + ``<SPK>/transcript/*.txt``).
+
+    Also accepts the Kaggle mirror's nested layout (``<l2_dir>/<SPK>/<SPK>/wav``):
+    ``kaggle datasets download omzack/l2arctic-speech-corpus`` (full corpus, CC BY-NC 4.0,
+    no TAMU approval wait).
 
     Every speaker reads the same ARCTIC prompts, so the split is speaker- AND
     prompt-disjoint: held-out speakers read only held-out prompts, training
@@ -258,8 +265,8 @@ def build_l2arctic(root: Path, l2_dir: Path, workers: int = 8, eval_speakers=L2A
     group_of = {s: g for g, ss in L2ARCTIC_SPEAKERS.items() for s in ss}
     jobs, metas = [], []
     for spk, group in group_of.items():
-        d = l2_dir / spk
-        if not d.exists():
+        d = next((c for c in (l2_dir / spk, l2_dir / spk / spk) if (c / "wav").is_dir()), l2_dir / spk)
+        if not (d / "wav").is_dir():
             print(f"  l2arctic: {spk} missing, skipped", flush=True)
             continue
         held_spk = spk in eval_speakers

@@ -18,10 +18,15 @@ What it does
   * AdamW, lr 5e-5, cosine decay to 1e-6 after a linear warm-up
   * dynamic duration batches (lhotse) or classic fixed-size batches (--loader classic)
   * NeMo exp_manager: TensorBoard, top-3 checkpoints by val_wer, auto-resume
-  * logs val_wer on dev.jsonl before training (baseline); after training it reloads the BEST val_wer
-    checkpoint (not the last step), re-validates it and exports that as <run>_best.nemo + best.json
+  * validation = a list of dev sets: dev.jsonl (all groups; its WER is ``val_wer``, which picks the best
+    checkpoint) + every dev_<group>.jsonl the mix wrote (nigerian, spanish, arabic, eastern_european,
+    native, commands), each logged as ``dev_<group>_val_wer``, plus ``val_wer_accented_macro`` (mean of
+    the four target accents). A per-group table is printed at every validation.
+  * validates before training (baseline); after training it reloads the BEST val_wer checkpoint (not
+    the last step), re-validates it and exports that as <run>_best.nemo + best.json
 
-Outputs: <out>/<run>/.../checkpoints/*.ckpt, <run>_best.nemo and best.json. Convert the .nemo with
+Outputs: <out>/<run>/.../checkpoints/*.ckpt, <run>_best.nemo, best.json (best + baseline WER per group)
+and val_history.json (per-group WER at every validation). Convert the .nemo with
 train/export_mlx.py and train/export_coreml.sh, then re-run yappy-bench on the Mac.
 """
 
@@ -35,6 +40,8 @@ import random
 from pathlib import Path
 
 BASE = "nvidia/parakeet-tdt-0.6b-v3"
+VAL_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "commands")
+ACCENTED = ("nigerian", "spanish", "arabic", "eastern_european")
 
 # Seconds of audio per batch (lhotse) / clips per batch (classic). bf16, 0.6B params, clips <= 20 s.
 PRESETS = {
@@ -107,9 +114,18 @@ def check_manifests(*paths: Path) -> None:
         print(f"{p}: {len(rows)} rows, {sum(r['duration'] for r in rows) / 3600:.1f} h", flush=True)
 
 
-def ds_config(a, manifest: Path, train: bool) -> dict:
+def dev_manifests(data: Path, smoke_dir: Path | None, seed: int) -> list[Path]:
+    """dev.jsonl first (its WER is ``val_wer``), then each per-group dev set that exists."""
+    paths = [data / "dev.jsonl"] + [data / f"dev_{g}.jsonl" for g in VAL_GROUPS if (data / f"dev_{g}.jsonl").exists()]
+    if smoke_dir is None:
+        return paths
+    # Same file names, so NeMo names the metrics the same way as in the full run.
+    return [write_subset(p, smoke_dir / p.name, 200 if p.name == "dev.jsonl" else 40, seed) for p in paths]
+
+
+def ds_config(a, manifest: Path | list[Path], train: bool) -> dict:
     cfg = {
-        "manifest_filepath": str(manifest),
+        "manifest_filepath": [str(m) for m in manifest] if isinstance(manifest, list) else str(manifest),
         "sample_rate": 16000,
         "shuffle": train,
         "num_workers": a.num_workers,
@@ -145,13 +161,15 @@ def main() -> None:
     pl.seed_everything(a.seed)
     torch.set_float32_matmul_precision("high")
 
-    train_m, dev_m = a.data / "train.jsonl", a.data / "dev.jsonl"
+    train_m = a.data / "train.jsonl"
+    smoke_dir = None
     if a.smoke:
-        tmp = a.out / a.run
-        tmp.mkdir(parents=True, exist_ok=True)
-        train_m = write_subset(train_m, tmp / "train_smoke.jsonl", 2000, a.seed)
-        dev_m = write_subset(dev_m, tmp / "dev_smoke.jsonl", 200, a.seed)
-    check_manifests(train_m, dev_m)
+        smoke_dir = a.out / a.run / "smoke_data"
+        smoke_dir.mkdir(parents=True, exist_ok=True)
+        train_m = write_subset(train_m, smoke_dir / "train.jsonl", 2000, a.seed)
+    dev_ms = dev_manifests(a.data, smoke_dir, a.seed)
+    check_manifests(train_m, *dev_ms)
+    print(f"validation sets: {[m.stem for m in dev_ms]} (val_wer = {dev_ms[0].stem})", flush=True)
 
     train_hours = sum(r["duration"] for r in read_manifest(train_m)) / 3600
     steps_per_epoch = max(1, math.ceil(train_hours * 3600 / (a.batch_duration * max(1, torch.cuda.device_count())
@@ -191,7 +209,7 @@ def main() -> None:
         model = nemo_asr.models.ASRModel.from_pretrained(a.init, map_location="cpu")
     model.set_trainer(trainer)
 
-    train_cfg, dev_cfg = ds_config(a, train_m, True), ds_config(a, dev_m, False)
+    train_cfg, dev_cfg = ds_config(a, train_m, True), ds_config(a, dev_ms, False)
     with open_dict(model.cfg):
         model.cfg.train_ds = OmegaConf.create(train_cfg)
         model.cfg.validation_ds = OmegaConf.create(dev_cfg)
@@ -226,16 +244,20 @@ def main() -> None:
         },
         "resume_if_exists": not a.smoke, "resume_ignore_no_checkpoint": True,
     }))
-    trainer.callbacks.append(FreezeBatchNorm())
+    per_group = PerGroupWER()
+    trainer.callbacks += [FreezeBatchNorm(), per_group]
 
     print("baseline validation (before any update):", flush=True)
-    baseline = trainer.validate(model)[0].get("val_wer")
+    trainer.validate(model)
+    baseline = per_group.history[-1]
     trainer.fit(model)
 
     # Export the BEST checkpoint by val_wer, never the last step.
     best_path, best_wer, best_step = load_best(trainer, model)
     print(f"validating the best checkpoint ({best_path}):", flush=True)
-    final = float(trainer.validate(model)[0]["val_wer"])
+    trainer.validate(model)
+    final_groups = per_group.history[-1]
+    final = float(final_groups["val_wer"])
     if abs(final - best_wer) > 0.005:
         print(f"WARNING: re-validated val_wer {final:.4f} != checkpoint's {best_wer:.4f}; check the reload",
               flush=True)
@@ -245,11 +267,14 @@ def main() -> None:
         model.save_to(str(nemo_path))
         (Path(log_dir) / "best.json").write_text(json.dumps({
             "nemo": str(nemo_path), "checkpoint": best_path, "step": best_step,
-            "val_wer": final, "val_wer_at_checkpoint": best_wer, "val_wer_baseline": baseline,
+            "val_wer": final, "val_wer_at_checkpoint": best_wer,
+            "best": final_groups, "baseline": baseline,
         }, indent=1))
-        print(f"saved {nemo_path} (best val_wer {final:.4f} at step {best_step}; baseline {baseline})", flush=True)
+        (Path(log_dir) / "val_history.json").write_text(json.dumps(per_group.history, indent=1))
+        print(f"saved {nemo_path} (best val_wer {final:.4f} at step {best_step})", flush=True)
+        print(format_groups({"baseline": baseline, "best": final_groups}), flush=True)
         if a.smoke:
-            smoke_checks(model, dev_m, nemo_path)
+            smoke_checks(model, dev_ms[0], nemo_path)
     trainer.strategy.barrier()
 
 
@@ -309,8 +334,56 @@ try:
 
         def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
             _bn_eval(pl_module)
+    class PerGroupWER(_pl.Callback):
+        """After each validation: per-group WER table + ``val_wer_accented_macro`` to the logger.
+
+        Runs in on_validation_end, after NeMo has logged every dataloader's metrics
+        (``dev_<group>_val_wer``); it only reads and reports, so checkpoint selection stays on val_wer.
+        """
+
+        def __init__(self):
+            self.history: list[dict] = []
+
+        def on_validation_end(self, trainer, pl_module):
+            if trainer.sanity_checking:
+                return
+            row = {"step": int(trainer.global_step), **group_wers(trainer.callback_metrics)}
+            self.history.append(row)
+            if trainer.is_global_zero:
+                if trainer.logger is not None and "accented_macro" in row:
+                    trainer.logger.log_metrics({"val_wer_accented_macro": row["accented_macro"]},
+                                               step=trainer.global_step)
+                print(format_groups({f"step {row['step']}": row}), flush=True)
 except ImportError:  # lets --help work without NeMo installed
-    FreezeBatchNorm = None  # type: ignore[assignment]
+    FreezeBatchNorm = PerGroupWER = None  # type: ignore[assignment,misc]
+
+
+def group_wers(metrics) -> dict:
+    """Pull val_wer and dev_<group>_val_wer out of Lightning's metrics (tolerates a /dataloader_idx_N suffix)."""
+    out: dict = {}
+    for k, v in metrics.items():
+        name = k.split("/")[0]
+        if not name.endswith("val_wer"):
+            continue
+        v = float(v)
+        if name == "val_wer":
+            out["val_wer"] = v
+        for g in VAL_GROUPS:
+            if name == f"dev_{g}_val_wer":
+                out[g] = v
+    acc = [out[g] for g in ACCENTED if g in out]
+    if acc:
+        out["accented_macro"] = sum(acc) / len(acc)
+    return out
+
+
+def format_groups(rows: dict[str, dict]) -> str:
+    cols = ["val_wer", *VAL_GROUPS, "accented_macro"]
+    cols = [c for c in cols if any(c in r for r in rows.values())]
+    lines = ["| | " + " | ".join(cols) + " |", "|---" * (len(cols) + 1) + "|"]
+    for name, r in rows.items():
+        lines.append(f"| {name} | " + " | ".join(f"{r[c]:.2%}" if c in r else "-" for c in cols) + " |")
+    return "\n".join(lines)
 
 
 def smoke_checks(model, dev_m: Path, nemo_path: Path) -> None:

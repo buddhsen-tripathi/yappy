@@ -1,15 +1,18 @@
-# Training box (Linux + NVIDIA GPU). Not for the Mac.
-#   pip install -r train/requirements.txt && pip install -e . --no-deps
-nemo_toolkit[asr]>=2.5,<3
-lightning>=2.4
+# Training box (Linux + NVIDIA GPU: Colab A100, B300). Not for the Mac.
+# Install with train/setup_gpu.sh (pins below + `pip install -e . --no-deps` + an environment check).
+#
+# NeMo 2.7.3 is the last 2.x release (Apr 2026); 3.0 is a new major version, not adopted yet.
+# Its ASR extra caps lightning at 2.4.0. torch is left to the box (Colab's preinstalled CUDA build,
+# >= 2.6 required by NeMo), so pip doesn't swap the CUDA wheels.
+nemo_toolkit[asr]==2.7.3
+lightning==2.4.0
+lhotse==1.33.0
 # data prep (yappy.tier1)
 soundfile>=0.12
 soxr>=0.5
-numpy
 pyarrow>=15
 huggingface_hub>=0.30
 # export_mlx.py
 safetensors
-omegaconf
 pyyaml
 sentencepiece

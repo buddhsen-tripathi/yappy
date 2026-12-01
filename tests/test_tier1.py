@@ -134,3 +134,100 @@ def test_convert_state_layout():
     assert dw.shape == (1024, 9, 1) and dw[1, 2, 0] == 9 + 2
     assert out["encoder.pre_encode.conv.0.weight"].shape == (256, 3, 3, 1)
     assert np.all(out["decoder.prediction.dec_rnn.lstm.0.bias"] == 3)
+
+
+# -- per-group dev, command dev voices, missing sources ----------------------------
+
+
+def _cmd_rows(n_voices=10, per_voice=20):
+    return [M.row(f"audio/commands/tts_{v}_{i}.flac", f"Yappy, search item {v} {i}.", 2.5, f"tts:Voice{v}",
+                  "commands_tts", "commands") for v in range(n_voices) for i in range(per_voice)]
+
+
+def _small_world(tmp_path, groups=("nigerian", "arabic"), commands=True):
+    for g in groups:
+        _write(tmp_path, f"{g}src_train.jsonl",
+               [_row(f"{g}:{s}", f"{g} speaker {s} line {i} goes here", g, f"{g}src", 10.0)
+                for s in range(6) for i in range(30)])
+        _write(tmp_path, f"{g}src_dev.jsonl",
+               [_row(f"{g}:d{s}", f"{g} dev speaker {s} line {i} here", g, f"{g}src", 5.0)
+                for s in range(2) for i in range(5)])
+    _write(tmp_path, "librispeech_pc_train.jsonl",
+           [_row(f"librispeech:{s}", f"native {s} reads line {i} aloud", "native", "librispeech_pc", 12.0)
+            for s in range(10) for i in range(100)])
+    _write(tmp_path, "librispeech_pc_dev.jsonl",
+           [_row(f"librispeech:d{s}", f"native dev {s} line {i} aloud", "native", "librispeech_pc", 6.0)
+            for s in range(3) for i in range(10)])
+    if commands:
+        _write(tmp_path, "commands_train.jsonl", _cmd_rows())
+
+
+def test_mix_per_group_dev_and_command_voice_holdout(tmp_path):
+    _small_world(tmp_path)
+    rep = mix.build(tmp_path, {"nigerian": 1.0, "arabic": 0.5})
+    for g in ("nigerian", "arabic", "native", "commands"):
+        assert (tmp_path / f"dev_{g}.jsonl").exists(), g
+    for g in ("spanish", "eastern_european"):  # no data: no file, a warning instead
+        assert not (tmp_path / f"dev_{g}.jsonl").exists()
+        assert any(g in w for w in rep["warnings"])
+    dev_cmd = M.read_jsonl(tmp_path / "dev_commands.jsonl")
+    train = M.read_jsonl(tmp_path / "train.jsonl")
+    dev_voices = {r["speaker"] for r in dev_cmd}
+    assert dev_voices and not dev_voices & {r["speaker"] for r in train}
+    assert 1 <= len(dev_voices) <= 2  # 15% of 10 voices held out (a voice may have no held-out phrasing)
+    # dev.jsonl is exactly the union of the per-group files
+    union = sum((M.read_jsonl(p) for p in sorted(tmp_path.glob("dev_*.jsonl"))), [])
+    assert sorted(r["audio_filepath"] for r in union) == \
+           sorted(r["audio_filepath"] for r in M.read_jsonl(tmp_path / "dev.jsonl"))
+
+
+def test_mix_tolerates_missing_sources_and_strict_fails(tmp_path):
+    _small_world(tmp_path, groups=("nigerian",), commands=False)
+    rep = mix.build(tmp_path, {"nigerian": 1.0})
+    assert "l2arctic" in " ".join(rep["warnings"]) and "arabic: NO training data" in rep["warnings"]
+    assert (tmp_path / "train.jsonl").exists()
+    with pytest.raises(ValueError, match="arabic"):
+        mix.build(tmp_path, {"nigerian": 1.0}, strict=True)
+
+
+def test_mix_removes_stale_per_group_files(tmp_path):
+    _small_world(tmp_path)
+    mix.build(tmp_path, {"nigerian": 1.0, "arabic": 0.5})
+    (tmp_path / "arabicsrc_dev.jsonl").unlink()
+    mix.build(tmp_path, {"nigerian": 1.0, "arabic": 0.5})
+    assert not (tmp_path / "dev_arabic.jsonl").exists()
+
+
+# -- per-group validation metrics ------------------------------------------------------
+
+
+def test_group_wers_and_macro():
+    from finetune_parakeet import format_groups, group_wers
+
+    metrics = {"val_wer": 0.2, "dev_val_wer": 0.2, "dev_nigerian_val_wer": 0.3, "dev_arabic_val_wer/dataloader_idx_2": 0.1,
+               "dev_native_val_wer": 0.05, "dev_commands_val_wer": 0.4, "val_loss": 1.0, "dev_nigerian_val_loss": 2.0}
+    out = group_wers(metrics)
+    assert out == {"val_wer": 0.2, "nigerian": 0.3, "arabic": 0.1, "native": 0.05, "commands": 0.4,
+                   "accented_macro": pytest.approx(0.2)}
+    table = format_groups({"best": out})
+    assert "| best | 20.00% | 30.00% | 10.00% | 5.00% | 40.00% | 20.00% |" in table
+
+
+def test_dev_manifests_order(tmp_path):
+    from finetune_parakeet import dev_manifests
+
+    for name in ("dev.jsonl", "dev_native.jsonl", "dev_nigerian.jsonl", "dev_other_l2.jsonl"):
+        (tmp_path / name).write_text("")
+    assert [p.name for p in dev_manifests(tmp_path, None, 0)] == ["dev.jsonl", "dev_nigerian.jsonl", "dev_native.jsonl"]
+
+
+def test_command_split_keeps_train_when_voices_share_phrasings():
+    phrasings = [f"Yappy, search the report number {i} today." for i in range(40)] + ["Press enter.", "New line."]
+    rows = [M.row(f"audio/commands/{v}_{i}.flac", t, 2.0, f"tts:V{v}", "commands_tts", "commands")
+            for v in range(20) for i, t in enumerate(phrasings)]
+    train, dev = mix.split_commands(rows)
+    held_long = {M.norm_key(r["text"]) for r in dev if len(r["text"].split()) >= 4}
+    assert not held_long & {M.norm_key(r["text"]) for r in train}  # no 4+ word sentence in both
+    assert {"Press enter.", "New line."} <= {r["text"] for r in train} & {r["text"] for r in dev}
+    assert len(train) > 0.6 * len(rows) * 17 / 20  # most of the non-held voices' clips survive
+    assert not {r["speaker"] for r in dev} & {r["speaker"] for r in train}

@@ -12,11 +12,29 @@ and re-runs the bake-off. Everything else runs on the GPU box.
 |---|---|---|
 | AfriSpeech-200 | accept terms at huggingface.co/datasets/intronhealth/afrispeech-200, `hf auth login` | Nigerian train / dev / **eval** |
 | Common Voice English | download from the Mozilla Data Collective (no longer on HF), unpack | accented + native train, accented eval |
-| L2-ARCTIC | request from TAMU (psi.engr.tamu.edu/l2-arctic-corpus) | Arabic / Spanish train, **Arabic eval** |
+| L2-ARCTIC | full corpus on Kaggle now: `kaggle datasets download omzack/l2arctic-speech-corpus --unzip` (or TAMU) | Arabic / Spanish train, Arabic eval (1 speaker) |
 | VoxPopuli en_accented | public (HF) | Spanish / E. European eval only |
 | LibriSpeech + LibriSpeech-PC | public (openslr 12 + 145) | punctuated clean replay |
 | Speech Accent Archive | Kaggle `rtatman/speech-accent-archive` | Arabic / Nigerian eval only |
 | EdAcc | — | **never**: bake-off eval only. The builders refuse it. |
+
+Every source is optional: `mix` builds from what exists and lists what's missing and which groups are thin
+in `mix_report.json` (`--strict` makes an empty target group an error).
+
+**Arabic is the starved group.**
+- **Training data:** L2-ARCTIC's 4 Arabic speakers (~4 h of read prompts) are the only real
+  Arabic-accented English we can use right now.
+- **What doesn't help:**
+  - GLOBE (395 h, Common Voice based) has 0 Arabic-labelled speakers.
+  - The KoelLabs HF mirror holds only ~220 min across all 24 L2-ARCTIC speakers.
+  - Speech Accent Archive is one paragraph per speaker, so it's eval-only.
+- **So:** only YBAA is held out. Arabic eval breadth comes from the Speech Accent Archive and EdAcc.
+- **Real fix:** collect Arabic-speaker recordings. A Common Voice MDC download with Arabic accent
+  labels may add a little.
+
+**Licences.** L2-ARCTIC, AfriSpeech-200 (CC BY-NC-SA) and Speech Accent Archive are non-commercial.
+Check this before shipping a model trained on them; Common Voice, VoxPopuli and LibriSpeech are
+commercial-friendly.
 
 ## 1. Data (GPU box, ~150 GB disk)
 
@@ -51,16 +69,25 @@ Splits:
 - **Speakers.** Hash-assigned and disjoint across train, dev and eval. AfriSpeech keeps its official
   splits, with any overlap removed.
 - **L2-ARCTIC.** Also prompt-disjoint, because every speaker reads the same sentences. Held out:
-  YBAA and ZHAA (Arabic), NJS (Spanish).
+  YBAA (Arabic) and NJS (Spanish); change with `--eval-speakers`.
+- **Dev:** `dev.jsonl` plus `dev_{nigerian,spanish,arabic,eastern_european,native,commands}.jsonl`.
+  Commands dev uses TTS voices held out of training.
 - **Expanded held-out eval:** `eval_{nigerian,arabic,spanish,eastern_european}.jsonl`.
   - Nigerian: AfriSpeech NG test, CV and SAA.
   - Arabic: L2-ARCTIC held-out speakers, CV and SAA.
 
 ## 2. Smoke run (Colab A100)
 
+Open `train/colab_smoke.ipynb` in Colab (A100 runtime) and run all cells. Or, on any GPU box:
+
 ```bash
-python train/finetune_parakeet.py --data $R --smoke
+bash train/setup_gpu.sh                               # pinned NeMo 2.7.3 / lightning 2.4.0 / lhotse 1.33.0 + check_env.py
+python -m yappy.tier1 smoke-data --root data/smoke    # public LibriSpeech-PC (+ commands if copied in)
+python train/finetune_parakeet.py --data data/smoke --smoke
 ```
+
+The smoke data needs no gated access. To run it on the real mix instead, use
+`--data $R --smoke`.
 
 This uses 2k clips and 60 steps. It validates before and after training, writes checkpoints and a
 `.nemo`, transcribes 5 dev clips and reloads the `.nemo`. It should end with `smoke OK`.
@@ -87,6 +114,14 @@ Settings:
   as `tier1_v1_best.nemo`, with `best.json` recording its step and scores.
 
 Re-running the same command resumes from the last checkpoint.
+
+**Validation and checkpoint selection:**
+- Each validation runs `dev.jsonl` plus every `dev_<group>.jsonl`.
+- TensorBoard and W&B log `val_wer` (all groups; this picks the best checkpoint), the per-group
+  `dev_<group>_val_wer`, and `val_wer_accented_macro` (mean of the four target accents).
+- The console prints a per-group table at each validation.
+- `best.json` has per-group WER for the baseline and the best checkpoint; `val_history.json` has the
+  whole curve.
 
 Knobs: `--lr`, `--epochs` or `--max-steps`, `--batch-duration` (seconds of audio per GPU batch),
 `--freeze-encoder-layers N` (if replay WER drifts), and `--loader classic` (if lhotse misbehaves).

@@ -312,3 +312,24 @@ def test_top_checkpoints_falls_back_to_filenames(tmp_path):
 
     assert [Path(p).name for p in top_checkpoints(T, 2)] == ["r--val_wer=0.1100-step=60.ckpt",
                                                            "r--val_wer=0.1200-step=30.ckpt"]
+
+
+def test_afrispeech_mirror_rowgroup_arrays_and_accent_filter(tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    from yappy.tier1 import sources
+
+    wave = (0.1 * np.sin(np.linspace(0, 400, 32000))).astype(np.float32).tolist()
+    rows = [
+        {"speaker_id": "s1", "audio_id": "a/1", "transcript": "The patient is stable today.", "accent": "yoruba",
+         "country": "US", "audio": {"array": wave, "sampling_rate": 16000, "path": "1.wav"}},
+        {"speaker_id": "s2", "audio_id": "a/2", "transcript": "Habari ya asubuhi rafiki.", "accent": "swahili",
+         "country": "KE", "audio": {"array": wave, "sampling_rate": 16000, "path": "2.wav"}},
+    ]
+    f = tmp_path / "train-00000-of-00001.parquet"
+    pq.write_table(pa.Table.from_pylist(rows), f)
+    out = sources._afrispeech_rowgroup((str(f), 0, str(tmp_path)))
+    assert [r["spk"] for r in out] == ["s1"]  # Yoruba counts even when living abroad; Swahili does not
+    assert out[0]["d"] == pytest.approx(2.0) and (tmp_path / out[0]["rel"]).exists()

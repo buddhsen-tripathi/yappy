@@ -177,6 +177,8 @@ def build_afrispeech(root: Path, workers: int = 8, splits=("train", "dev", "test
 # official train/validation/test splits). Use while the intronhealth gate is pending; same licence
 # (CC BY-NC-SA 4.0, non-commercial). Yoruba, Igbo and Hausa are the three largest Nigerian accents.
 AFRISPEECH_MIRRORS = ("robello2/afrispeech-yoruba", "robello2/afrispeech-igbo", "robello2/afrispeech-hausa")
+NIGERIAN_ACCENTS = {"yoruba", "igbo", "hausa", "idoma", "tiv", "ebira", "igala", "urhobo", "isoko", "ijaw",
+                    "ibibio", "efik", "edo", "esan", "nupe", "fulani", "kanuri", "pidgin", "nigerian pidgin"}
 _MIRROR_SPLITS = {"train": "train", "validation": "dev", "dev": "dev", "test": "eval"}
 
 
@@ -186,17 +188,28 @@ def _afrispeech_rowgroup(job: tuple) -> list[dict]:
 
     out = []
     for r in pq.ParquetFile(path).read_row_group(rg).to_pylist():
-        if (r.get("country") or "").strip().upper() not in {"NG", "NIGERIA"}:
+        accent = (r.get("accent") or "unknown").strip().lower()
+        # ``country`` is where the speaker lives (Yoruba speakers in the US, ...); the accent is what counts.
+        if accent not in NIGERIAN_ACCENTS and (r.get("country") or "").strip().upper() not in {"NG", "NIGERIA"}:
             continue
         text = M.clean_text(r.get("transcript") or r.get("text") or "")
         audio = r.get("audio") or {}
-        if not text or not audio.get("bytes"):
+        if not text or not (audio.get("bytes") or audio.get("array") is not None):
             continue
-        accent = (r.get("accent") or "unknown").strip().lower()
         aid = re.sub(r"[^A-Za-z0-9]+", "_", r.get("audio_id") or r.get("path") or "")[-64:].strip("_")
         rel = Path("audio/afrispeech") / accent / f"{aid}.flac"
         try:
-            d = M.convert(audio["bytes"], Path(root) / rel)
+            if audio.get("bytes"):
+                d = M.convert(audio["bytes"], Path(root) / rel)
+            else:  # decoded samples (datasets Audio feature saved as array + sampling_rate)
+                import numpy as np
+
+                x = M.to_16k(np.asarray(audio["array"], np.float32), int(audio["sampling_rate"]))
+                d = len(x) / M.SAMPLE_RATE
+                if M.MIN_SEC <= d <= M.MAX_SEC:
+                    M.write_flac(x, Path(root) / rel)
+                else:
+                    d = None
         except Exception:  # noqa: BLE001  (one undecodable clip must not sink the row group)
             d = None
         if d:

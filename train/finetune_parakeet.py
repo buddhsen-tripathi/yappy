@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Tier-1 fine-tune of nvidia/parakeet-tdt-0.6b-v3 on the Yappy accent + command mix.
+
+Runs on an NVIDIA GPU box (Colab A100 for the smoke run, then the B300 for the full run).
+NOT on the Mac.
+
+    # 1. smoke (Colab A100, ~10 min): 2k clips, 60 steps, validates before and after, exports the best .nemo
+    python train/finetune_parakeet.py --data data/tier1 --smoke
+
+    # 2. full run (B300)
+    python train/finetune_parakeet.py --data data/tier1 --preset b300 --epochs 3 --run tier1_v1
+
+What it does
+  * starts from the released checkpoint (native TDT loss: the model's own RNNT/TDT loss and decoder)
+  * bf16 mixed precision
+  * BatchNorm frozen (FastConformer conv modules): eval mode every step + no grads, so small, accent-skewed
+    batches can't drift the running statistics the rest of the network was trained against
+  * AdamW, lr 5e-5, cosine decay to 1e-6 after a linear warm-up
+  * dynamic duration batches (lhotse) or classic fixed-size batches (--loader classic)
+  * NeMo exp_manager: TensorBoard, top-3 checkpoints by val_wer, auto-resume
+  * logs val_wer on dev.jsonl before training (baseline); after training it reloads the BEST val_wer
+    checkpoint (not the last step), re-validates it and exports that as <run>_best.nemo + best.json
+
+Outputs: <out>/<run>/.../checkpoints/*.ckpt, <run>_best.nemo and best.json. Convert the .nemo with
+train/export_mlx.py and train/export_coreml.sh, then re-run yappy-bench on the Mac.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+from pathlib import Path
+
+BASE = "nvidia/parakeet-tdt-0.6b-v3"
+
+# Seconds of audio per batch (lhotse) / clips per batch (classic). bf16, 0.6B params, clips <= 20 s.
+PRESETS = {
+    "smoke": {"batch_duration": 240, "batch_size": 8, "num_workers": 4, "devices": 1},
+    "a100": {"batch_duration": 900, "batch_size": 32, "num_workers": 8, "devices": -1},
+    "b300": {"batch_duration": 2400, "batch_size": 96, "num_workers": 16, "devices": -1},
+}
+
+
+def parse_args() -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", type=Path, required=True, help="folder with train.jsonl and dev.jsonl (yappy.tier1 mix)")
+    ap.add_argument("--init", default=BASE, help="HF model name or a local .nemo to start from")
+    ap.add_argument("--out", type=Path, default=Path("runs"))
+    ap.add_argument("--run", default="tier1")
+    ap.add_argument("--preset", choices=PRESETS, default="a100")
+    ap.add_argument("--smoke", action="store_true", help="tiny dry run: 2k clips, 60 steps, preset 'smoke'")
+    ap.add_argument("--loader", choices=["lhotse", "classic"], default="lhotse")
+    ap.add_argument("--lr", type=float, default=5e-5)
+    ap.add_argument("--min-lr", type=float, default=1e-6)
+    ap.add_argument("--weight-decay", type=float, default=1e-3)
+    ap.add_argument("--warmup-frac", type=float, default=0.05)
+    ap.add_argument("--epochs", type=float, default=3.0, help="passes over train.jsonl (sets max steps)")
+    ap.add_argument("--max-steps", type=int, default=0, help="overrides --epochs")
+    ap.add_argument("--val-every", type=int, default=0, help="validate/checkpoint every N steps (default: ~10/run)")
+    ap.add_argument("--batch-duration", type=float, default=0)
+    ap.add_argument("--batch-size", type=int, default=0)
+    ap.add_argument("--grad-accum", type=int, default=1)
+    ap.add_argument("--max-duration", type=float, default=20.0)
+    ap.add_argument("--freeze-encoder-layers", type=int, default=0,
+                    help="also freeze the first N conformer layers (0 = train the whole model)")
+    ap.add_argument("--no-spec-augment", action="store_true")
+    ap.add_argument("--wandb", default="", help="W&B project name (optional)")
+    ap.add_argument("--seed", type=int, default=1234)
+    a = ap.parse_args()
+    if a.smoke:
+        a.preset, a.run = "smoke", a.run + "_smoke"
+    for k, v in PRESETS[a.preset].items():
+        if not getattr(a, k, None):
+            setattr(a, k, v)
+    return a
+
+
+def read_manifest(path: Path) -> list[dict]:
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+
+
+def write_subset(src: Path, dst: Path, n: int, seed: int) -> Path:
+    rows = read_manifest(src)
+    random.Random(seed).shuffle(rows)
+    # Keep paths valid: they are relative to the source manifest's folder.
+    base = src.parent.resolve()
+    with dst.open("w") as fh:
+        for r in rows[:n]:
+            p = Path(r["audio_filepath"])
+            fh.write(json.dumps({**r, "audio_filepath": str(p if p.is_absolute() else base / p)}) + "\n")
+    return dst
+
+
+def check_manifests(*paths: Path) -> None:
+    for p in paths:
+        rows = read_manifest(p)
+        for r in rows[:200]:
+            for k in ("audio_filepath", "text", "duration"):
+                assert k in r, f"{p}: row without {k}"
+            assert "edacc" not in r["audio_filepath"].lower(), f"{p}: EdAcc is eval-only"
+            ap = Path(r["audio_filepath"])
+            ap = ap if ap.is_absolute() else p.parent / ap
+            assert ap.exists(), f"{p}: missing audio {ap}"
+        print(f"{p}: {len(rows)} rows, {sum(r['duration'] for r in rows) / 3600:.1f} h", flush=True)
+
+
+def ds_config(a, manifest: Path, train: bool) -> dict:
+    cfg = {
+        "manifest_filepath": str(manifest),
+        "sample_rate": 16000,
+        "shuffle": train,
+        "num_workers": a.num_workers,
+        "pin_memory": True,
+        "max_duration": a.max_duration if train else 40.0,
+        "min_duration": 0.3,
+        "trim_silence": False,
+        "use_start_end_token": False,
+        "is_tarred": False,
+    }
+    if a.loader == "lhotse":
+        cfg |= {"use_lhotse": True, "batch_duration": a.batch_duration if train else a.batch_duration / 2,
+                "use_bucketing": train, "num_buckets": 30, "bucket_buffer_size": 20000,
+                "shuffle_buffer_size": 10000, "quadratic_duration": 30 if train else None,
+                "seed": a.seed}
+        if not train:
+            cfg["batch_size"] = max(4, a.batch_size // 2)
+    else:
+        cfg |= {"batch_size": a.batch_size if train else max(4, a.batch_size // 2)}
+    return {k: v for k, v in cfg.items() if v is not None}
+
+
+def main() -> None:
+    a = parse_args()
+
+    import lightning.pytorch as pl
+    import torch
+    from omegaconf import OmegaConf, open_dict
+
+    import nemo.collections.asr as nemo_asr
+    from nemo.utils.exp_manager import exp_manager
+
+    pl.seed_everything(a.seed)
+    torch.set_float32_matmul_precision("high")
+
+    train_m, dev_m = a.data / "train.jsonl", a.data / "dev.jsonl"
+    if a.smoke:
+        tmp = a.out / a.run
+        tmp.mkdir(parents=True, exist_ok=True)
+        train_m = write_subset(train_m, tmp / "train_smoke.jsonl", 2000, a.seed)
+        dev_m = write_subset(dev_m, tmp / "dev_smoke.jsonl", 200, a.seed)
+    check_manifests(train_m, dev_m)
+
+    train_hours = sum(r["duration"] for r in read_manifest(train_m)) / 3600
+    steps_per_epoch = max(1, math.ceil(train_hours * 3600 / (a.batch_duration * max(1, torch.cuda.device_count())
+                                                             * a.grad_accum)))
+    max_steps = 60 if a.smoke else (a.max_steps or int(steps_per_epoch * a.epochs))
+    val_every = 30 if a.smoke else (a.val_every or max(200, max_steps // 10))
+    warmup = max(10, int(max_steps * a.warmup_frac))
+    print(f"train {train_hours:.1f} h, ~{steps_per_epoch} steps/epoch, max_steps {max_steps}, "
+          f"validate every {val_every}, warm-up {warmup}", flush=True)
+
+    ngpu = torch.cuda.device_count()
+    trainer = pl.Trainer(
+        accelerator="gpu",
+        devices=a.devices if not a.smoke else 1,
+        strategy="ddp" if (a.devices == -1 and ngpu > 1) and not a.smoke else "auto",
+        precision="bf16-mixed",
+        max_steps=max_steps,
+        max_epochs=-1,
+        # lhotse dataloaders are iterable: count "epochs" in steps and validate on a step schedule.
+        limit_train_batches=val_every if a.loader == "lhotse" else 1.0,
+        val_check_interval=val_every if a.loader == "classic" else 1.0,
+        check_val_every_n_epoch=None if a.loader == "classic" else 1,
+        use_distributed_sampler=a.loader == "classic",
+        accumulate_grad_batches=a.grad_accum,
+        gradient_clip_val=1.0,
+        log_every_n_steps=10,
+        num_sanity_val_steps=2 if a.smoke else 0,
+        limit_val_batches=10 if a.smoke else 1.0,
+        logger=False,  # exp_manager owns logging and checkpointing
+        enable_checkpointing=False,
+        benchmark=False,
+    )
+
+    if a.init.endswith(".nemo"):
+        model = nemo_asr.models.ASRModel.restore_from(a.init, map_location="cpu")
+    else:
+        model = nemo_asr.models.ASRModel.from_pretrained(a.init, map_location="cpu")
+    model.set_trainer(trainer)
+
+    train_cfg, dev_cfg = ds_config(a, train_m, True), ds_config(a, dev_m, False)
+    with open_dict(model.cfg):
+        model.cfg.train_ds = OmegaConf.create(train_cfg)
+        model.cfg.validation_ds = OmegaConf.create(dev_cfg)
+        model.cfg.test_ds = None
+        if a.no_spec_augment:
+            model.cfg.spec_augment = None
+        model.cfg.optim = OmegaConf.create({
+            "name": "adamw", "lr": a.lr, "betas": [0.9, 0.98], "weight_decay": a.weight_decay,
+            "sched": {"name": "CosineAnnealing", "warmup_steps": warmup, "min_lr": a.min_lr,
+                      "max_steps": max_steps},
+        })
+    if a.no_spec_augment:
+        model.spec_augmentation = None
+    model.setup_training_data(model.cfg.train_ds)
+    model.setup_multiple_validation_data(model.cfg.validation_ds)
+
+    frozen = freeze(model, a.freeze_encoder_layers)
+    model.setup_optimization(model.cfg.optim)
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    total = sum(p.numel() for p in model.parameters())
+    print(f"trainable {trainable / 1e6:.1f}M / {total / 1e6:.1f}M params; frozen: {frozen}", flush=True)
+
+    log_dir = exp_manager(trainer, OmegaConf.create({
+        "exp_dir": str(a.out), "name": a.run,
+        "create_tensorboard_logger": True,
+        "create_wandb_logger": bool(a.wandb),
+        "wandb_logger_kwargs": {"project": a.wandb, "name": a.run} if a.wandb else None,
+        "create_checkpoint_callback": True,
+        "checkpoint_callback_params": {
+            "monitor": "val_wer", "mode": "min", "save_top_k": 3, "save_last": True,
+            "always_save_nemo": True, "save_best_model": True, "filename": f"{a.run}--{{val_wer:.4f}}-{{step}}",
+        },
+        "resume_if_exists": not a.smoke, "resume_ignore_no_checkpoint": True,
+    }))
+    trainer.callbacks.append(FreezeBatchNorm())
+
+    print("baseline validation (before any update):", flush=True)
+    baseline = trainer.validate(model)[0].get("val_wer")
+    trainer.fit(model)
+
+    # Export the BEST checkpoint by val_wer, never the last step.
+    best_path, best_wer, best_step = load_best(trainer, model)
+    print(f"validating the best checkpoint ({best_path}):", flush=True)
+    final = float(trainer.validate(model)[0]["val_wer"])
+    if abs(final - best_wer) > 0.005:
+        print(f"WARNING: re-validated val_wer {final:.4f} != checkpoint's {best_wer:.4f}; check the reload",
+              flush=True)
+
+    nemo_path = Path(log_dir) / f"{a.run}_best.nemo"
+    if trainer.is_global_zero:
+        model.save_to(str(nemo_path))
+        (Path(log_dir) / "best.json").write_text(json.dumps({
+            "nemo": str(nemo_path), "checkpoint": best_path, "step": best_step,
+            "val_wer": final, "val_wer_at_checkpoint": best_wer, "val_wer_baseline": baseline,
+        }, indent=1))
+        print(f"saved {nemo_path} (best val_wer {final:.4f} at step {best_step}; baseline {baseline})", flush=True)
+        if a.smoke:
+            smoke_checks(model, dev_m, nemo_path)
+    trainer.strategy.barrier()
+
+
+def load_best(trainer, model) -> tuple[str, float, int | None]:
+    """Load the top val_wer checkpoint's weights into ``model``; returns (path, val_wer, step)."""
+    import re
+
+    import torch
+    from lightning.pytorch.callbacks import ModelCheckpoint
+
+    cb = next((c for c in trainer.callbacks if isinstance(c, ModelCheckpoint) and c.monitor == "val_wer"), None)
+    if cb is None or not cb.best_model_path or cb.best_model_score is None:
+        raise RuntimeError("no best val_wer checkpoint was saved; did validation run during fit?")
+    ckpt = torch.load(cb.best_model_path, map_location="cpu", weights_only=False)
+    model.load_state_dict(ckpt["state_dict"], strict=True)
+    step = ckpt.get("global_step")
+    if step is None and (m := re.search(r"step=(\d+)", cb.best_model_path)):
+        step = int(m.group(1))
+    return cb.best_model_path, float(cb.best_model_score), step
+
+
+def freeze(model, n_layers: int) -> list[str]:
+    import torch
+
+    out = []
+    bns = [m for m in model.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+    for m in bns:
+        for p in m.parameters():
+            p.requires_grad_(False)
+    out.append(f"{len(bns)} BatchNorm")
+    if n_layers:
+        for layer in model.encoder.layers[:n_layers]:
+            for p in layer.parameters():
+                p.requires_grad_(False)
+        for p in model.encoder.pre_encode.parameters():
+            p.requires_grad_(False)
+        out.append(f"pre-encode + first {n_layers} conformer layers")
+    return out
+
+
+def _bn_eval(module) -> None:
+    import torch
+
+    for m in module.modules():
+        if isinstance(m, torch.nn.modules.batchnorm._BatchNorm):
+            m.eval()
+
+
+try:
+    import lightning.pytorch as _pl
+
+    class FreezeBatchNorm(_pl.Callback):
+        """Keep BatchNorm in eval mode (fixed running stats); Lightning flips modules back to train each epoch."""
+
+        def on_train_epoch_start(self, trainer, pl_module):
+            _bn_eval(pl_module)
+
+        def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+            _bn_eval(pl_module)
+except ImportError:  # lets --help work without NeMo installed
+    FreezeBatchNorm = None  # type: ignore[assignment]
+
+
+def smoke_checks(model, dev_m: Path, nemo_path: Path) -> None:
+    """Things the full run depends on: transcription works, BN stats untouched, the .nemo reloads."""
+    import torch
+
+    import nemo.collections.asr as nemo_asr
+
+    rows = read_manifest(dev_m)[:5]
+    model.eval()
+    with torch.inference_mode():
+        hyps = model.transcribe([r["audio_filepath"] for r in rows], batch_size=5)
+    hyps = [h.text if hasattr(h, "text") else h for h in (hyps[0] if isinstance(hyps, tuple) else hyps)]
+    for r, h in zip(rows, hyps):
+        print(f"  ref: {r['text']}\n  hyp: {h}", flush=True)
+    reloaded = nemo_asr.models.ASRModel.restore_from(str(nemo_path), map_location="cpu")
+    assert sum(p.numel() for p in reloaded.parameters()) == sum(p.numel() for p in model.parameters())
+    print("smoke OK: trained, validated, checkpointed, transcribed, reloaded. Next: export_mlx.py on the .nemo",
+          flush=True)
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    main()

@@ -1,0 +1,15 @@
+# Training box (Linux + NVIDIA GPU). Not for the Mac.
+#   pip install -r train/requirements.txt && pip install -e . --no-deps
+nemo_toolkit[asr]>=2.5,<3
+lightning>=2.4
+# data prep (yappy.tier1)
+soundfile>=0.12
+soxr>=0.5
+numpy
+pyarrow>=15
+huggingface_hub>=0.30
+# export_mlx.py
+safetensors
+omegaconf
+pyyaml
+sentencepiece

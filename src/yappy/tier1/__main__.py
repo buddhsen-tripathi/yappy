@@ -1,0 +1,89 @@
+"""Tier-1 data CLI.
+
+On the training box (Linux, lots of disk):
+    python -m yappy.tier1 afrispeech     --root data/tier1
+    python -m yappy.tier1 commonvoice    --root data/tier1 --cv-dir /data/cv-corpus-en
+    python -m yappy.tier1 l2arctic       --root data/tier1 --l2-dir /data/l2arctic
+    python -m yappy.tier1 voxpopuli      --root data/tier1
+    python -m yappy.tier1 librispeech-pc --root data/tier1
+    python -m yappy.tier1 saa            --root data/tier1 --saa-dir /data/speech-accent-archive
+On the Mac (needs `say`), then rsync data/tier1/audio/commands + commands_train.jsonl over:
+    uv run python -m yappy.tier1 commands --root data/tier1 [--splice-from data/tier1/afrispeech_train.jsonl ...]
+Then:
+    python -m yappy.tier1 mix --root data/tier1 [--hours arabic=30 nigerian=150]
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="python -m yappy.tier1")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def p(name, **kw):
+        s = sub.add_parser(name, **kw)
+        s.add_argument("--root", type=Path, default=Path("data/tier1"))
+        return s
+
+    s = p("afrispeech")
+    s.add_argument("--workers", type=int, default=8)
+    s.add_argument("--splits", nargs="+", default=["train", "dev", "test"])
+    s.add_argument("--domains", nargs="+", default=["general", "clinical"])
+    s.add_argument("--keep-archives", action="store_true")
+    s = p("commonvoice")
+    s.add_argument("--cv-dir", type=Path, required=True)
+    s.add_argument("--tsv", default="validated.tsv")
+    s.add_argument("--workers", type=int, default=8)
+    s.add_argument("--max-per-speaker", type=int, default=200)
+    s = p("l2arctic")
+    s.add_argument("--l2-dir", type=Path, required=True)
+    s.add_argument("--workers", type=int, default=8)
+    s = p("voxpopuli")
+    s.add_argument("--per-group", type=int, default=1500)
+    s = p("librispeech-pc")
+    s.add_argument("--train-subsets", nargs="+", default=["train-clean-100", "train-clean-360"])
+    s = p("saa")
+    s.add_argument("--saa-dir", type=Path, required=True)
+    s = p("commands")
+    s.add_argument("--n-tts", type=int, default=2500)
+    s.add_argument("--n-splice", type=int, default=1000)
+    s.add_argument("--splice-from", type=Path, nargs="*", default=[])
+    s = p("mix")
+    s.add_argument("--hours", nargs="*", default=[], help="group=hours overrides, e.g. arabic=30")
+    s.add_argument("--replay-frac", type=float, default=0.18)
+    s.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    a.root.mkdir(parents=True, exist_ok=True)
+
+    from yappy.tier1 import sources
+
+    if a.cmd == "afrispeech":
+        sources.build_afrispeech(a.root, a.workers, tuple(a.splits), tuple(a.domains), a.keep_archives)
+    elif a.cmd == "commonvoice":
+        sources.build_commonvoice(a.root, a.cv_dir, a.workers, a.tsv, a.max_per_speaker)
+    elif a.cmd == "l2arctic":
+        sources.build_l2arctic(a.root, a.l2_dir, a.workers)
+    elif a.cmd == "voxpopuli":
+        sources.build_voxpopuli(a.root, a.per_group)
+    elif a.cmd == "librispeech-pc":
+        sources.build_librispeech_pc(a.root, tuple(a.train_subsets))
+    elif a.cmd == "saa":
+        sources.build_saa(a.root, a.saa_dir)
+    elif a.cmd == "commands":
+        from yappy.tier1 import commands
+
+        if a.n_splice and not a.splice_from:
+            print("no --splice-from manifests: building TTS clips only", flush=True)
+        commands.build(a.root, a.n_tts, a.n_splice if a.splice_from else 0, a.splice_from)
+    elif a.cmd == "mix":
+        from yappy.tier1 import mix
+
+        hours = {k: float(v) for k, v in (h.split("=") for h in a.hours)}
+        mix.build(a.root, hours, a.replay_frac, seed=a.seed)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,436 @@
+"""Source builders: raw corpora -> 16 kHz FLAC + per-source train/dev/eval manifests.
+
+Each ``build_*`` writes ``<root>/<source>_<split>.jsonl`` and its audio under
+``<root>/audio/<source>/``, and returns ``{split: rows}``. All manifests sit
+in one flat ``<root>`` so the relative audio paths have no ``..``.
+
+  source          groups                                   splits
+  afrispeech      nigerian (country == NG)                 official train / dev / test(=eval)
+  commonvoice     spanish, arabic, eastern_european,       by speaker hash: eval 10%, dev 5%
+                  nigerian, native (US/England, replay)
+  l2arctic        arabic, spanish, other_l2                held-out speakers AND held-out prompts
+                                                           (every speaker reads the same prompts)
+  voxpopuli       spanish, eastern_european, other_l2      eval only (no punctuation or case,
+                                                           clips cut mid-sentence)
+  librispeech_pc  native (replay, punctuated)              train-clean-* = train, dev-clean = dev
+  saa             arabic, nigerian, spanish, e. european   eval only (Speech Accent Archive:
+                                                           one paragraph, many speakers)
+
+EdAcc never appears here. It stays the bake-off's eval set.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+import tarfile
+from collections import Counter
+from functools import partial
+from pathlib import Path
+
+from yappy.tier1 import manifest as M
+
+# ----------------------------------------------------------------------------
+# Shared
+# ----------------------------------------------------------------------------
+
+
+def _save(root: Path, source: str, splits: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    M.assert_speaker_disjoint(splits)
+    for split, rows in splits.items():
+        if rows:
+            M.write_jsonl(root / f"{source}_{split}.jsonl", rows)
+        print(f"  {source} {split}: {M.summary(rows)}", flush=True)
+    return splits
+
+
+def _convert_job(job: tuple, root: Path) -> float | None:
+    src, rel = job
+    try:
+        return M.convert(src, root / rel)
+    except Exception as e:  # a corrupt clip shouldn't kill a 100k-clip job
+        print(f"  skip {src if isinstance(src, str | Path) else rel}: {e}", flush=True)
+        return None
+
+
+def _convert_all(root: Path, jobs: list[tuple], workers: int, desc: str) -> list[float | None]:
+    return M.parallel_map(partial(_convert_job, root=root), jobs, workers, desc)
+
+
+def _pick(cols: list[str], *names: str) -> str:
+    low = {c.lower(): c for c in cols}
+    for n in names:
+        if n in low:
+            return low[n]
+    raise KeyError(f"none of {names} in columns {cols}")
+
+
+# ----------------------------------------------------------------------------
+# AfriSpeech-200 (Nigerian)
+# ----------------------------------------------------------------------------
+
+AFRISPEECH_REPO = "intronhealth/afrispeech-200"  # gated: accept the terms on the HF page first
+
+
+def build_afrispeech(root: Path, workers: int = 8, splits=("train", "dev", "test"),
+                     domains=("general", "clinical"), keep_archives: bool = False) -> dict[str, list[dict]]:
+    """Nigerian-accented English from AfriSpeech-200 (rows with country NG).
+
+    Uses the official splits; their speakers are checked to be disjoint and any
+    overlap is removed from train.
+    """
+    from huggingface_hub import HfApi, hf_hub_download
+
+    raw = root / "raw" / "afrispeech"
+    files = HfApi().list_repo_files(AFRISPEECH_REPO, repo_type="dataset")
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for split in splits:
+        # Per-accent transcript CSVs: transcripts/<accent>/<split>.csv
+        csvs = [f for f in files if re.fullmatch(rf"transcripts/[^/]+/{split}\.csv", f)]
+        if not csvs:
+            raise FileNotFoundError(f"no transcripts/*/{split}.csv in {AFRISPEECH_REPO}; layout changed?")
+        rows_by_accent: dict[str, list[dict]] = {}
+        for f in csvs:
+            with open(hf_hub_download(AFRISPEECH_REPO, f, repo_type="dataset"), newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            if not rows:
+                continue
+            cols = list(rows[0])
+            c_country = _pick(cols, "country")
+            ng = [r for r in rows if r[c_country].strip().upper() in {"NG", "NIGERIA"}]
+            if ng:
+                rows_by_accent[f.split("/")[1]] = ng
+        print(f"  afrispeech {split}: {sum(map(len, rows_by_accent.values()))} NG rows "
+              f"in {len(rows_by_accent)} accents", flush=True)
+
+        jobs, metas = [], []
+        for accent, rows in sorted(rows_by_accent.items()):
+            tars = [f for f in files if f.startswith(f"audio/{accent}/{split}/") and f.endswith(".tar.gz")]
+            index: dict[str, Path] = {}
+            for t in tars:
+                dest = raw / accent / split
+                marker = dest / (Path(t).name + ".done")
+                if not marker.exists():
+                    p = Path(hf_hub_download(AFRISPEECH_REPO, t, repo_type="dataset"))
+                    dest.mkdir(parents=True, exist_ok=True)
+                    with tarfile.open(p) as tf:
+                        tf.extractall(dest, filter="data")
+                    marker.touch()
+                    if not keep_archives:
+                        p.unlink(missing_ok=True)
+            for p in (raw / accent / split).rglob("*"):
+                if p.suffix.lower() in {".wav", ".flac", ".mp3"}:
+                    index[p.name] = p
+                    index[p.stem] = p
+            cols = list(rows[0])
+            c_path = _pick(cols, "path", "audio_paths", "audio_path", "file", "filename")
+            c_text = _pick(cols, "transcript", "text", "sentence")
+            c_spk = _pick(cols, "speaker_id", "user_ids", "user_id", "speaker")
+            c_dom = next((c for c in cols if c.lower() == "domain"), None)
+            c_id = next((c for c in cols if c.lower() in {"audio_id", "audio_ids"}), None)
+            missing = 0
+            for r in rows:
+                if c_dom and r[c_dom].strip().lower() not in domains:
+                    continue
+                name = Path(r[c_path].strip()).name
+                src = index.get(name) or index.get(Path(name).stem) or (index.get(r[c_id]) if c_id else None)
+                if src is None:
+                    missing += 1
+                    continue
+                text = M.clean_text(r[c_text])
+                if not text:
+                    continue
+                rel = Path("audio/afrispeech") / accent / split / (src.stem + ".flac")
+                jobs.append((str(src), str(rel)))
+                metas.append((rel, text, f"afrispeech:{r[c_spk].strip()}", accent, r[c_dom] if c_dom else ""))
+            if rows and missing / len(rows) > 0.1:
+                raise RuntimeError(f"afrispeech {accent}/{split}: {missing}/{len(rows)} rows have no audio file. "
+                                   f"Columns: {cols}. Check the path column against the extracted files in {raw}.")
+        durs = _convert_all(root, jobs, workers, f"afrispeech {split}")
+        name = "eval" if split == "test" else split
+        out[name] += [M.row(rel, text, d, spk, "afrispeech", "nigerian", accent=acc, domain=dom)
+                      for (rel, text, spk, acc, dom), d in zip(metas, durs) if d]
+
+    held = {r["speaker"] for r in out["dev"] + out["eval"]}
+    overlap = [r for r in out["train"] if r["speaker"] in held]
+    if overlap:
+        print(f"  afrispeech: {len(overlap)} train clips share a speaker with dev/test; dropped", flush=True)
+        out["train"] = [r for r in out["train"] if r["speaker"] not in held]
+    dev_spk = {r["speaker"] for r in out["dev"]}
+    out["eval"] = [r for r in out["eval"] if r["speaker"] not in dev_spk]
+    return _save(root, "afrispeech", out)
+
+
+# ----------------------------------------------------------------------------
+# Common Voice English (accent-filtered; local download from the Mozilla Data Collective)
+# ----------------------------------------------------------------------------
+
+CV_GROUPS = {
+    "nigerian": r"nigeria|yoruba|igbo|hausa|naija",
+    "spanish": r"spain|spanish|castil|catal|latin ameri|mexic|argentin|colombia|chile|peru|venezuel|"
+               r"ecuador|bolivia|uruguay|paraguay|cuba|dominican|puerto ric|guatemal|hondur|salvador|"
+               r"nicaragua|costa ric|panam",
+    "arabic": r"arab|egypt|saudi|morocc|algeri|tunisia|leban|jordan|syria|iraq|emirat|kuwait|qatar|"
+              r"bahrain|yemen|sudan|libya|palestin|gulf",
+    "eastern_european": r"russia|ukrain|poland|polish|romania|bulgaria|lithuania|latvia|eston|czech|"
+                        r"slovak|hungar|serbia|croatia|bosnia|macedonia|montenegr|belarus|sloven|"
+                        r"albania|moldov|eastern europe",
+}
+CV_NATIVE = {"united states english", "england english"}
+
+
+def cv_group(accents: str) -> str | None:
+    """Map Common Voice's free-text accent field to a group; None if unmatched or ambiguous."""
+    a = accents.strip().lower()
+    if not a:
+        return None
+    if a in CV_NATIVE:
+        return "native"
+    hits = [g for g, rx in CV_GROUPS.items() if re.search(rx, a)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def build_commonvoice(root: Path, cv_dir: Path, workers: int = 8, tsv: str = "validated.tsv",
+                      max_per_speaker: int = 200, native_per_speaker: int = 20,
+                      eval_frac: float = 0.10, dev_frac: float = 0.05) -> dict[str, list[dict]]:
+    """Accented English from a local Common Voice English release (``<cv_dir>/{validated.tsv, clips/}``).
+
+    Our own speaker-hash split (not CV's), so every accent group gets held-out
+    speakers. Prolific speakers are capped so no single voice dominates a group.
+    """
+    cv_dir = Path(cv_dir)
+    with (cv_dir / tsv).open(newline="") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    cols = list(rows[0])
+    c_acc = [c for c in cols if c in ("accents", "accent")]
+    picked, groups = [], Counter()
+    for r in rows:
+        g = next((x for c in c_acc if (x := cv_group(r.get(c) or ""))), None)
+        if not g:
+            continue
+        text = M.clean_text(r["sentence"])
+        if not text:
+            continue
+        groups[g] += 1
+        picked.append(M.row(Path("audio/commonvoice") / (Path(r["path"]).stem + ".flac"), text, 0.0,
+                            f"cv:{r['client_id']}", "commonvoice", g, src=str(cv_dir / "clips" / r["path"])))
+    print(f"  commonvoice: {dict(groups)} candidate clips", flush=True)
+    native = [r for r in picked if r["group"] == "native"]
+    accented = [r for r in picked if r["group"] != "native"]
+    picked = M.cap_per_speaker(accented, max_per_speaker) + M.cap_per_speaker(native, native_per_speaker)
+    splits = M.speaker_split(picked, eval_frac, dev_frac)
+    # Native speakers are replay data only: no native eval (EdAcc's native group covers that).
+    splits["train"] += [r for r in splits["eval"] if r["group"] == "native"]
+    splits["eval"] = [r for r in splits["eval"] if r["group"] != "native"]
+    out = {}
+    for split, rs in splits.items():
+        durs = _convert_all(root, [(r["src"], r["audio_filepath"]) for r in rs], workers, f"commonvoice {split}")
+        out[split] = [{k: v for k, v in r.items() if k != "src"} | {"duration": round(d, 3)}
+                      for r, d in zip(rs, durs) if d]
+    return _save(root, "commonvoice", out)
+
+
+# ----------------------------------------------------------------------------
+# L2-ARCTIC (Arabic, Spanish, + other L1s)
+# ----------------------------------------------------------------------------
+
+L2ARCTIC_SPEAKERS = {
+    "arabic": ["ABA", "SKA", "YBAA", "ZHAA"],
+    "spanish": ["EBVS", "ERMS", "MBMPS", "NJS"],
+    "other_l2": ["ASI", "RRBI", "SVBI", "TNI",      # Hindi
+                 "HJK", "HKK", "YDCK", "YKWK",      # Korean
+                 "BWC", "LXC", "NCC", "TXHC",       # Mandarin
+                 "HQTV", "PNV", "THV", "TLV"],      # Vietnamese
+}
+# One man and one woman held out for Arabic; one Spanish speaker (EdAcc already covers Spanish).
+L2ARCTIC_EVAL = ("YBAA", "ZHAA", "NJS")
+
+
+def build_l2arctic(root: Path, l2_dir: Path, workers: int = 8, eval_speakers=L2ARCTIC_EVAL,
+                   eval_prompt_frac: float = 0.25) -> dict[str, list[dict]]:
+    """L2-ARCTIC (``<l2_dir>/<SPK>/wav/*.wav`` + ``<SPK>/transcript/*.txt``).
+
+    Every speaker reads the same ARCTIC prompts, so the split is speaker- AND
+    prompt-disjoint: held-out speakers read only held-out prompts, training
+    speakers only the rest.
+    """
+    l2_dir = Path(l2_dir)
+    group_of = {s: g for g, ss in L2ARCTIC_SPEAKERS.items() for s in ss}
+    jobs, metas = [], []
+    for spk, group in group_of.items():
+        d = l2_dir / spk
+        if not d.exists():
+            print(f"  l2arctic: {spk} missing, skipped", flush=True)
+            continue
+        held_spk = spk in eval_speakers
+        for wav in sorted((d / "wav").glob("*.wav")):
+            held_prompt = M.bucket(f"l2arctic-prompt:{wav.stem}") < eval_prompt_frac
+            if held_spk != held_prompt:
+                continue
+            txt = d / "transcript" / f"{wav.stem}.txt"
+            text = M.clean_text(txt.read_text()) if txt.exists() else None
+            if not text:
+                continue
+            rel = Path("audio/l2arctic") / spk / f"{wav.stem}.flac"
+            jobs.append((str(wav), str(rel)))
+            metas.append(("eval" if held_spk else "train", rel, text, f"l2arctic:{spk}", group))
+    durs = _convert_all(root, jobs, workers, "l2arctic")
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for (split, rel, text, spk, group), d in zip(metas, durs):
+        if d:
+            out[split].append(M.row(rel, text, d, spk, "l2arctic", group, prompt=Path(rel).stem))
+    return _save(root, "l2arctic", out)
+
+
+# ----------------------------------------------------------------------------
+# VoxPopuli en_accented (eval only)
+# ----------------------------------------------------------------------------
+
+VOX_GROUPS = {"en_es": "spanish", "en_pl": "eastern_european", "en_ro": "eastern_european",
+              "en_cs": "eastern_european", "en_sk": "eastern_european", "en_hu": "eastern_european",
+              "en_hr": "eastern_european", "en_lt": "eastern_european", "en_sl": "eastern_european",
+              "en_et": "eastern_european"}  # en_de/fr/it/nl/fi -> other_l2
+
+
+def build_voxpopuli(root: Path, per_group: int = 1500, per_speaker: int = 40, min_words: int = 4,
+                    include_other: bool = False) -> dict[str, list[dict]]:
+    """VoxPopuli accented-English test set as extra held-out eval (Spanish, Eastern European).
+
+    Reads the text columns first, then only the row groups holding the chosen
+    clips, so a capped build downloads a fraction of the 5 GB.
+    """
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfFileSystem
+
+    fs = HfFileSystem()
+    shards = sorted(fs.glob("datasets/facebook/voxpopuli/en_accented/test-*.parquet"))
+    meta = []
+    for si, s in enumerate(shards):
+        pf = pq.ParquetFile(fs.open(s))
+        for rg in range(pf.metadata.num_row_groups):
+            t = pf.read_row_group(rg, columns=["audio_id", "raw_text", "speaker_id", "accent"]).to_pylist()
+            meta += [(si, rg, r) for r in t]
+    cand = []
+    for si, rg, r in meta:
+        g = VOX_GROUPS.get(r["accent"], "other_l2" if include_other else None)
+        text = " ".join((r["raw_text"] or "").split())
+        if g and len(text.split()) >= min_words:
+            cand.append(M.row(Path("audio/voxpopuli") / f"{r['audio_id']}.flac", text, 0.0,
+                              f"voxpopuli:{r['speaker_id']}", "voxpopuli", g, accent=r["accent"], _loc=(si, rg)))
+    chosen = []
+    for g in sorted({r["group"] for r in cand}):
+        rs = M.cap_per_speaker([r for r in cand if r["group"] == g], per_speaker)
+        rs.sort(key=lambda r: M.bucket(r["audio_filepath"]))
+        chosen += rs[:per_group]
+    want: dict[tuple, dict[str, dict]] = {}
+    for r in chosen:
+        want.setdefault(r.pop("_loc"), {})[Path(r["audio_filepath"]).stem] = r
+    rows = []
+    for (si, rg), by_id in sorted(want.items()):
+        t = pq.ParquetFile(fs.open(shards[si])).read_row_group(rg, columns=["audio_id", "audio"]).to_pylist()
+        for x in t:
+            r = by_id.get(x["audio_id"])
+            if r is None:
+                continue
+            d = M.convert(x["audio"]["bytes"], root / r["audio_filepath"])
+            if d:
+                rows.append({**r, "duration": round(d, 3)})
+    return _save(root, "voxpopuli", {"train": [], "dev": [], "eval": rows})
+
+
+# ----------------------------------------------------------------------------
+# LibriSpeech-PC (punctuated clean English replay)
+# ----------------------------------------------------------------------------
+
+LSPC_MANIFESTS = "https://openslr.elda.org/resources/145/manifests.tar.gz"
+LIBRISPEECH = "https://openslr.elda.org/resources/12/{subset}.tar.gz"
+
+
+def _fetch(url: str, dst: Path) -> Path:
+    import urllib.request
+
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_suffix(dst.suffix + ".part")
+        print(f"  downloading {url}", flush=True)
+        urllib.request.urlretrieve(url, tmp)
+        tmp.rename(dst)
+    return dst
+
+
+def build_librispeech_pc(root: Path, train_subsets=("train-clean-100", "train-clean-360"),
+                         dev_subset: str = "dev-clean", keep_archives: bool = False) -> dict[str, list[dict]]:
+    """Clean native read speech with restored punctuation and case, for replay.
+
+    LibriSpeech audio is already 16 kHz FLAC, so it is referenced in place.
+    """
+    raw = root / "raw"
+    mtar = _fetch(LSPC_MANIFESTS, raw / "librispeech_pc_manifests.tar.gz")
+    mdir = raw / "librispeech_pc"
+    if not mdir.exists():
+        with tarfile.open(mtar) as tf:
+            tf.extractall(mdir, filter="data")
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for split, subsets in (("train", train_subsets), ("dev", (dev_subset,))):
+        for sub in subsets:
+            if not (raw / "LibriSpeech" / sub).exists():
+                arc = _fetch(LIBRISPEECH.format(subset=sub), raw / f"{sub}.tar.gz")
+                with tarfile.open(arc) as tf:
+                    tf.extractall(raw, filter="data")  # -> raw/LibriSpeech/<sub>/...
+                if not keep_archives:
+                    arc.unlink()
+            for r in M.read_jsonl(mdir / f"{sub}.json"):
+                text = M.clean_text(r["text"])
+                if not text or not M.MIN_SEC <= r["duration"] <= M.MAX_SEC:
+                    continue
+                spk = r["audio_filepath"].split("/")[1]
+                out[split].append(M.row(Path("raw/LibriSpeech") / r["audio_filepath"], text, r["duration"],
+                                        f"librispeech:{spk}", "librispeech_pc", "native"))
+    return _save(root, "librispeech_pc", out)
+
+
+# ----------------------------------------------------------------------------
+# Speech Accent Archive (eval only)
+# ----------------------------------------------------------------------------
+
+SAA_TEXT = ("Please call Stella. Ask her to bring these things with her from the store: six spoons of fresh "
+            "snow peas, five thick slabs of blue cheese, and maybe a snack for her brother Bob. We also need "
+            "a small plastic snake and a big toy frog for the kids. She can scoop these things into three red "
+            "bags, and we will go meet her Wednesday at the train station.")
+SAA_GROUPS = {
+    "arabic": {"arabic"},
+    "nigerian": {"yoruba", "igbo", "hausa", "nigerian pidgin", "pidgin", "edo", "ibibio", "efik", "urhobo",
+                 "ijaw", "tiv", "fulfulde", "kanuri", "nupe", "igala", "idoma"},
+    "spanish": {"spanish", "catalan", "basque", "galician"},
+    "eastern_european": {"russian", "ukrainian", "polish", "romanian", "bulgarian", "lithuanian", "latvian",
+                         "estonian", "czech", "slovak", "hungarian", "serbian", "croatian", "bosnian",
+                         "macedonian", "belarusan", "belarusian", "slovenian", "albanian", "moldovan"},
+}
+
+
+def build_saa(root: Path, saa_dir: Path) -> dict[str, list[dict]]:
+    """Speech Accent Archive (Kaggle ``rtatman/speech-accent-archive``) as extra held-out eval.
+
+    Every speaker reads the same ~25 s paragraph. Nigerian = a Nigerian L1, or
+    born in Nigeria. Never used for training (and the paragraph is checked to
+    be absent from training text by ``mix``).
+    """
+    saa_dir = Path(saa_dir)
+    with (saa_dir / "speakers_all.csv").open(newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    group_of = {l: g for g, ls in SAA_GROUPS.items() for l in ls}
+    clips = {p.stem: p for p in saa_dir.rglob("*.mp3")}
+    out = []
+    for r in rows:
+        lang = (r.get("native_language") or "").strip().lower()
+        g = group_of.get(lang)
+        if not g and "nigeria" in (r.get("birthplace", "") + r.get("country", "")).lower():
+            g = "nigerian"
+        src = clips.get((r.get("filename") or "").strip())
+        if not g or src is None:
+            continue
+        rel = Path("audio/saa") / f"{src.stem}.flac"
+        d = M.convert(str(src), root / rel, max_sec=60.0)  # the paragraph runs ~20-40 s
+        if d:
+            out.append(M.row(rel, SAA_TEXT, d, f"saa:{r.get('speakerid') or src.stem}", "saa", g, l1=lang))
+    return _save(root, "saa", {"train": [], "dev": [], "eval": out})

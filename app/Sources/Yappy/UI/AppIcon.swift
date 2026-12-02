@@ -33,11 +33,13 @@ enum AppIcon {
         }
     }
 
-    /// The 16 pt menu bar icon: a heavier mark as a template, so macOS tints it for the menu bar.
+    /// The 18 pt menu bar icon as a template, so macOS tints it. Drawn as vectors at whatever scale
+    /// the menu bar asks for, so it stays crisp on every display.
     @MainActor
     static let menuBarTemplate: NSImage = {
-        let mark = YWaveShape(weight: 15).path(in: CGRect(x: 0, y: 0, width: 16, height: 16))
-        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+        let side: CGFloat = 18
+        let mark = YWaveShape().path(in: CGRect(x: 0, y: 0, width: side, height: side))
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.addPath(mark.cgPath)
             context.setFillColor(NSColor.black.cgColor)
@@ -49,8 +51,8 @@ enum AppIcon {
         return image
     }()
 
-    /// The 1024 px icon: a matte obsidian squircle on Apple's icon grid, a hairline of light along
-    /// its top edge, and the mark in ember-coral with a soft glow.
+    /// The 1024 px icon: a warm obsidian squircle on Apple's icon grid, a bevel of light along its
+    /// top edge, and the Vocal Bars Y in ember-coral with a soft glow.
     private struct IconArt: View {
         static let canvas: CGFloat = 1024
         private static let tile: CGFloat = 824  // the macOS icon grid leaves 100 px around the shape
@@ -59,16 +61,18 @@ enum AppIcon {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
             shape
-                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x1E1B18, alpha: 1)), Theme.Palette.obsidian],
+                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x211F1D, alpha: 1)),
+                                              Color(nsColor: NSColor(hex: 0x121110, alpha: 1))],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.22), location: 0),
-                                                                   .init(color: .white.opacity(0), location: 0.18)],
-                                                           startPoint: .top, endPoint: .bottom), lineWidth: 2))
+                // 1.5 pt at the 512 pt icon size.
+                .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.12), location: 0),
+                                                                   .init(color: .white.opacity(0), location: 0.2)],
+                                                           startPoint: .top, endPoint: .bottom), lineWidth: 3))
                 .overlay(
                     YWaveShape()
                         .fill(Theme.Palette.mark)
-                        .shadow(color: Color(nsColor: NSColor(hex: 0xFF6B4A, alpha: 0.45)), radius: 28)
-                        .padding(Self.tile * 0.17)
+                        .shadow(color: Theme.Palette.markDeep.opacity(0.4), radius: 26)
+                        .padding(Self.tile * 0.15)
                 )
                 .frame(width: Self.tile, height: Self.tile)
                 .shadow(color: .black.opacity(0.32), radius: 18, y: 10)

@@ -152,28 +152,42 @@ struct BrandTests {
     @Test func menuBarIconIsATemplate() {
         let image = AppIcon.menuBarTemplate
         #expect(image.isTemplate)
-        #expect(image.size == NSSize(width: 16, height: 16))
+        #expect(image.size == NSSize(width: 18, height: 18))
     }
 
-    @Test func markStaysInsideItsBox() {
-        let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
-        for level in [0.0, 1, BrandMark.level(at: .now), 1.45] {
-            let bounds = YWaveShape(level: level).path(in: rect).boundingRect
-            #expect(rect.insetBy(dx: -0.5, dy: -0.5).contains(bounds), "level \(level)")
+    @Test func barsMatchTheCanonicalSVG() {
+        #expect(YWaveShape.bars == [
+            CGRect(x: 11, y: 26, width: 10, height: 20),
+            CGRect(x: 27.25, y: 18, width: 11.5, height: 38),
+            CGRect(x: 43.75, y: 44, width: 12.5, height: 41),
+            CGRect(x: 61.25, y: 18, width: 11.5, height: 38),
+            CGRect(x: 79, y: 26, width: 10, height: 20),
+        ])
+        let drawn = YWaveShape().path(in: CGRect(x: 0, y: 0, width: 100, height: 100)).boundingRect
+        #expect(drawn == CGRect(x: 11, y: 18, width: 78, height: 67))
+        #expect(drawn == YWaveShape.restingBounds)
+    }
+
+    @Test func scaledBarsKeepTheYAndStayInTheBox() {
+        let box = CGRect(x: 0, y: 0, width: 100, height: 100)
+        for scale in [0.0, 0.4, 1, 1.6, 5] as [CGFloat] {
+            for i in YWaveShape.bars.indices {
+                let bar = YWaveShape.bar(i, scale: scale)
+                #expect(box.contains(bar), "bar \(i) at \(scale)")
+                #expect(bar.height >= bar.width, "a bar never shrinks past a dot")
+                #expect(bar.minX == YWaveShape.bars[i].minX && bar.width == YWaveShape.bars[i].width)
+            }
+            // The stem stays planted; the arms always reach down past its top, so it reads as a Y.
+            let stem = YWaveShape.bar(2, scale: scale)
+            #expect(stem.maxY == 85)
+            #expect(YWaveShape.bar(1, scale: max(scale, 0.6)).maxY > YWaveShape.bar(2, scale: 1).minY)
         }
-        let bounds = YWaveShape().path(in: rect).boundingRect
-        #expect(bounds.width > 75, "side bars widen the mark past the Y")
-        #expect(bounds.height > 70)
     }
 
-    @Test func liveLevelMovesOnlyTheSideBars() {
-        let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
-        let rest = YWaveShape().path(in: rect)
-        let loud = YWaveShape(level: 1.4).path(in: rect)
-        #expect(rest.boundingRect == loud.boundingRect)  // the Y still sets the outer bounds
-        #expect(!rest.contains(CGPoint(x: 15, y: 28)))
-        #expect(loud.contains(CGPoint(x: 15, y: 28)))
-        #expect(rest.contains(CGPoint(x: 50, y: 70)) && loud.contains(CGPoint(x: 50, y: 70)))
-        #expect((0.55...1.45).contains(BrandMark.level(at: .now)))
+    @Test func railBreathMovesOuterBarsMost() {
+        let breath = BrandMark.breath(at: .now)
+        #expect(breath.count == 5 && breath[2] == 1)
+        #expect(breath[0] == breath[4] && breath[1] == breath[3])
+        #expect((0.62...1.38).contains(breath[0]) && (0.9...1.1).contains(breath[1]))
     }
 }

@@ -14,7 +14,7 @@ enum Theme {
         static let card = adaptive(light: 0xFFFFFF, dark: 0x201E1C)
         static let row = adaptive(light: 0xF4F1EC, dark: 0x272422)
         /// The obsidian of the app icon; the same in both modes.
-        static let obsidian = Color(nsColor: NSColor(hex: 0x161412, alpha: 1))
+        static let obsidian = Color(nsColor: NSColor(hex: 0x1A1816, alpha: 1))
 
         static let hairline = adaptive(light: 0x2A1E12, dark: 0xFFF3E6, lightAlpha: 0.09, darkAlpha: 0.08)
         /// Hover and pressed fills.
@@ -34,10 +34,11 @@ enum Theme {
         static let inkSecondary = Color.secondary
         static let inkTertiary = adaptive(light: 0x2A1E12, dark: 0xFFF3E6, lightAlpha: 0.34, darkAlpha: 0.32)
 
-        /// The Y-Wave mark's ember-to-coral glow (fixed: the mark looks the same on any surface).
-        static let mark = LinearGradient(colors: [Color(nsColor: NSColor(hex: 0xFF6B4A, alpha: 1)),
-                                                  Color(nsColor: NSColor(hex: 0xFF8A65, alpha: 1))],
-                                         startPoint: .bottom, endPoint: .top)
+        /// The mark's two ember-coral stops (fixed: the mark looks the same on any surface).
+        static let markLight = Color(nsColor: NSColor(hex: 0xFF8359, alpha: 1))
+        static let markDeep = Color(nsColor: NSColor(hex: 0xEB5334, alpha: 1))
+        /// The Vocal Bars Y gradient, top-left to bottom-right as in `yappy-mark.svg`.
+        static let mark = LinearGradient(colors: [markLight, markDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     // MARK: Layout

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The hover actions on a dictation row: play or stop its audio, copy it, delete it.
+/// The hover actions on a dictation row: play or stop its audio, copy it, fix it, delete it.
 struct HistoryRowActions: View {
     let item: AppState.Dictation
     let history: HistoryController
@@ -15,6 +15,8 @@ struct HistoryRowActions: View {
             }
             if item.canCopy {
                 RowIconButton(symbol: "doc.on.doc", help: "Copy", tint: Theme.Palette.accent, size: size) { history.copy(item) }
+                RowIconButton(symbol: "pencil", help: "Fix a misheard word (Yappy learns it)",
+                              tint: Theme.Palette.accent, size: size) { history.beginFix(item) }
             }
             RowIconButton(symbol: "trash", help: "Delete", tint: Theme.Palette.warning, size: size) {
                 withAnimation(Theme.Motion.enter) { history.delete(item) }
@@ -36,6 +38,60 @@ struct CopiedTag: View {
     }
 }
 
+/// "Learned", after a fix taught Yappy a word.
+struct LearnedTag: View {
+    let term: String
+
+    var body: some View {
+        Label("Learned", systemImage: "sparkles")
+            .font(Theme.Typography.caption.weight(.semibold))
+            .foregroundStyle(Theme.Palette.accent)
+            .padding(.horizontal, 9)
+            .frame(height: 22)
+            .background(Capsule().fill(Theme.Palette.accentSoft))
+            .help("“\(term)” is in your vocabulary now")
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+}
+
+/// Inline correction of a dictation: Return saves (and teaches Yappy), Esc cancels.
+struct HistoryFixField: View {
+    let item: AppState.Dictation
+    let history: HistoryController
+    @State private var draft: String
+    @FocusState private var focused: Bool
+
+    init(item: AppState.Dictation, history: HistoryController) {
+        self.item = item
+        self.history = history
+        _draft = State(initialValue: item.copyText)
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Spacing.xs) {
+            TextField("What you said", text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Theme.Typography.body)
+                .lineLimit(1...5)
+                .focused($focused)
+                .onSubmit(save)
+                .onExitCommand { history.cancelFix() }
+            RowIconButton(symbol: "checkmark", help: "Save fix (Return)", tint: Theme.Palette.accent, size: 22, isActive: true, action: save)
+        }
+        .padding(.leading, Theme.Spacing.s)
+        .padding(.trailing, 3)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.canvas))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
+            .strokeBorder(Theme.Palette.accent.opacity(0.6)))
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        history.commitFix(item, to: draft)
+    }
+}
+
 /// The trailing slot of a history row: the latency figure at rest, the actions on hover (or while
 /// its clip plays), "Copied" right after a copy.
 struct HistoryRowTrailing: View {
@@ -45,20 +101,23 @@ struct HistoryRowTrailing: View {
     var size: CGFloat = 26
 
     var body: some View {
-        let copied = history.copiedID == item.id
-        let showActions = !copied && (hovering || history.playingID == item.id)
+        let learned = history.learned?.id == item.id ? history.learned?.term : nil
+        let copied = learned == nil && history.copiedID == item.id
+        let showActions = !copied && learned == nil && (hovering || history.playingID == item.id)
         ZStack(alignment: .trailing) {
             Text("\(item.commitMs) ms")
                 .font(Theme.Typography.metric)
                 .foregroundStyle(Theme.Palette.inkSecondary)
                 .help("Key released → text in the app")
-                .opacity(showActions || copied ? 0 : 1)
+                .opacity(showActions || copied || learned != nil ? 0 : 1)
             HistoryRowActions(item: item, history: history, size: size)
                 .opacity(showActions ? 1 : 0)
                 .allowsHitTesting(showActions)
             if copied { CopiedTag() }
+            if let learned { LearnedTag(term: learned) }
         }
         .animation(Theme.Motion.fade, value: showActions)
         .animation(Theme.Motion.pop, value: copied)
+        .animation(Theme.Motion.pop, value: learned)
     }
 }

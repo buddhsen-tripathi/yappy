@@ -102,6 +102,18 @@ final class AppState {
         history.removeAll { $0.id == id }
     }
 
+    /// The user fixed what was typed: the row shows (and copies) the fixed text.
+    func correctDictation(_ id: Dictation.ID, to corrected: String) {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        let old = history[index].copyText
+        if !old.isEmpty, let range = history[index].text.range(of: old) {
+            history[index].text.replaceSubrange(range, with: corrected)
+        } else {
+            history[index].text = corrected
+        }
+        history[index].typed = corrected
+    }
+
     /// The clips were cleared: nothing left to play.
     func forgetClips() {
         for index in history.indices where history[index].hasClip { history[index].hasClip = false }

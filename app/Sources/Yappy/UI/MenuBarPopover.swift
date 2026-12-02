@@ -244,26 +244,32 @@ private struct HistoryRow: View {
     let history: HistoryController
     @State private var hovering = false
 
+    private var editing: Bool { history.editingID == item.id }
+
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: item.isCommand ? "command" : "text.cursor")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(item.isCommand ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.inkSecondary))
                 .frame(width: 14)
-            Text(item.text)
-                .font(Theme.Typography.body)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HistoryRowTrailing(item: item, history: history, hovering: hovering, size: 22)
+            if editing {
+                HistoryFixField(item: item, history: history)
+            } else {
+                Text(item.text)
+                    .font(Theme.Typography.body)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HistoryRowTrailing(item: item, history: history, hovering: hovering, size: 22)
+            }
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
         .frame(minHeight: 38)
-        .background(hovering && item.canCopy ? Theme.Palette.wash : .clear)
+        .background(hovering && item.canCopy && !editing ? Theme.Palette.wash : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { history.copy(item) }
+        .onTapGesture { if !editing { history.copy(item) } }
         .help(item.canCopy ? "Click to copy" : "")
         .accessibilityAddTraits(item.canCopy ? .isButton : [])
     }

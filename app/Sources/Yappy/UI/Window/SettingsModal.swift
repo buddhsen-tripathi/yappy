@@ -346,9 +346,17 @@ private struct PrivacySettings: View {
                     }
                 }
             }
+            SettingsGroup(title: "Learning") {
+                SettingsRow("Learn from quick fixes", subtitle: "5 seconds after a dictation lands, Yappy reads that field once. A word or two you fixed joins your vocabulary. Fix on a history row always teaches.") {
+                    Toggle("Learn from quick fixes", isOn: $store.prefs.learnFromEdits).labelsHidden()
+                }
+            }
             SettingsGroup(title: "Files") {
                 SettingsRow("Preferences", subtitle: "Vocabulary, commands and settings, as JSON.") {
                     PillButton("Show in Finder") { reveal(store.url.path(percentEncoded: false)) }
+                }
+                SettingsRow("Corrections", subtitle: "What was heard and what you meant, with its clip, as JSON lines.") {
+                    PillButton("Show in Finder") { reveal(history.learner.logURL.path(percentEncoded: false)) }
                 }
             }
         }

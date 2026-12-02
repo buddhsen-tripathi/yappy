@@ -30,6 +30,20 @@ struct Preferences: Codable, Equatable, Sendable {
         var id = UUID()
         var text: String
         var isEnabled = true
+        /// Added by Yappy from a correction, not typed in by hand.
+        var isLearned = false
+
+        init(id: UUID = UUID(), text: String, isEnabled: Bool = true, isLearned: Bool = false) {
+            (self.id, self.text, self.isEnabled, self.isLearned) = (id, text, isEnabled, isLearned)
+        }
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+            text = try c.decode(String.self, forKey: .text)
+            isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+            isLearned = try c.decodeIfPresent(Bool.self, forKey: .isLearned) ?? false
+        }
     }
 
     var hasOnboarded = false
@@ -56,6 +70,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var keepStats = true
     /// Keep the audio of recent dictations on this Mac, to replay them and learn from corrections.
     var keepClips = true
+    /// Learn a term when a dictation is corrected right after it lands.
+    var learnFromEdits = true
     var englishOnly = true
     /// A model bundle folder chosen in Settings; nil uses the built-in search order.
     var modelPath: String?
@@ -84,6 +100,7 @@ struct Preferences: Codable, Equatable, Sendable {
         shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         keepClips = try c.decodeIfPresent(Bool.self, forKey: .keepClips) ?? d.keepClips
+        learnFromEdits = try c.decodeIfPresent(Bool.self, forKey: .learnFromEdits) ?? d.learnFromEdits
         englishOnly = try c.decodeIfPresent(Bool.self, forKey: .englishOnly) ?? d.englishOnly
         modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath)
         vocabulary = try c.decodeIfPresent([VocabularyTerm].self, forKey: .vocabulary) ?? d.vocabulary

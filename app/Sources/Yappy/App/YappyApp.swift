@@ -55,8 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let navigation = Navigation()
     let stats = StatsStore()
     let clips = ClipStore()
-    lazy var controller = DictationController(state: state, store: store, stats: stats, clips: clips)
-    lazy var history = HistoryController(state: state, clips: clips)
+    lazy var learner = EditLearner(store: store, clips: clips)
+    lazy var controller = DictationController(state: state, store: store, stats: stats, clips: clips, learner: learner)
+    lazy var history = HistoryController(state: state, clips: clips, learner: learner)
     private var pill: FloatingPillController?
     private var answer: AnswerHUDController?
 

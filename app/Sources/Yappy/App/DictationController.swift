@@ -14,6 +14,7 @@ final class DictationController {
     let store: PreferencesStore
     let stats: StatsStore
     let clips: ClipStore
+    let learner: EditLearner
     private let capture = AudioCapture()
     private let outputMute = OutputMute()
     private var muteTask: Task<Void, Never>?
@@ -32,11 +33,12 @@ final class DictationController {
     private var boostConfig: Keyterms.Config?
     private var loadGeneration = 0
 
-    init(state: AppState, store: PreferencesStore, stats: StatsStore, clips: ClipStore = ClipStore()) {
+    init(state: AppState, store: PreferencesStore, stats: StatsStore, clips: ClipStore, learner: EditLearner) {
         self.state = state
         self.store = store
         self.stats = stats
         self.clips = clips
+        self.learner = learner
         hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkeys.onRelease = { [weak self] wasTap in self?.hotkeyReleased(wasTap: wasTap) }
         hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
@@ -189,6 +191,7 @@ final class DictationController {
         }
         dismissTask?.cancel()
         focus = FocusContext.capture()  // before anything of ours can move focus
+        learner.cancelWatch()  // the field may be about to change for other reasons
         do {
             try capture.start()
             state.transition(to: .listening)
@@ -238,7 +241,9 @@ final class DictationController {
         // Latency ends when the text lands, or just before an app launch: opening an app takes as
         // long as the app does, and isn't dictation speed.
         var landed: ContinuousClock.Instant?
-        let record = { self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audio: audio) }
+        @discardableResult func record() -> UUID {
+            self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audio: audio)
+        }
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
             var context = focus
@@ -264,8 +269,11 @@ final class DictationController {
             dismiss(after: Self.badgeDuration)
             return
         }
+        // Plain dictation into a readable field: look again shortly in case the user fixes a word.
+        let watched = parsed.actions.isEmpty && store.prefs.learnFromEdits ? EditLearner.captureTarget() : nil
         run(parsed, beforeOpen: { landed = landed ?? .now })
-        record()
+        let id = record()
+        if let watched { learner.watch(watched, inserted: parsed.text, dictation: id) }
         if let last = parsed.actions.last {
             state.transition(to: .acting(badge(for: last)))
             dismiss(after: Self.badgeDuration)
@@ -368,7 +376,8 @@ final class DictationController {
         Int(((end - start) / .milliseconds(1)).rounded())
     }
 
-    private func record(_ parsed: ParsedUtterance, ms: Int, audio: [Float]) {
+    @discardableResult
+    private func record(_ parsed: ParsedUtterance, ms: Int, audio: [Float]) -> UUID {
         let audioSeconds = Double(audio.count) / Double(AudioSpec.sampleRate)
         let summary = parsed.actions.map { a in
             if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
@@ -389,6 +398,7 @@ final class DictationController {
             stats.add(DictationRecord(at: Date(), words: words, audioSeconds: audioSeconds, commitMs: ms,
                                       app: focus.appName, bundleID: focus.bundleID, isCommand: parsed.isCommand))
         }
+        return id
     }
 
     // MARK: Transient states

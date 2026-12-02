@@ -28,7 +28,7 @@ struct VocabularyPage: View {
 
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 HStack {
-                    MetricEyebrow("Your words · \(store.prefs.vocabulary.count)")
+                    MetricEyebrow(eyebrow)
                     Spacer()
                     if !store.prefs.vocabulary.isEmpty {
                         Text("Click a word to pause it").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
@@ -72,6 +72,11 @@ struct VocabularyPage: View {
         }
     }
 
+    private var eyebrow: String {
+        let learned = store.prefs.vocabulary.filter(\.isLearned).count
+        return "Your words · \(store.prefs.vocabulary.count)" + (learned > 0 ? " · \(learned) auto-learned" : "")
+    }
+
     private var strengthHelp: String {
         switch store.prefs.boostStrength {
         case .gentle: "A light nudge: only wins when the audio is already close."
@@ -106,11 +111,25 @@ private struct TermChip: View {
     let onRemove: () -> Void
     @State private var hovering = false
 
+    private var help: String {
+        let state = term.isEnabled ? "Boosted. Click to pause." : "Paused. Click to resume."
+        return term.isLearned ? "Learned from a fix you made. \(state)" : state
+    }
+
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Text(term.text)
                 .font(Theme.Typography.body.weight(.medium))
                 .strikethrough(!term.isEnabled)
+            if term.isLearned {
+                Label("Auto-learned", systemImage: "sparkles")
+                    .labelStyle(.titleAndIcon)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Theme.Palette.wash))
+            }
             Button(action: onRemove) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
@@ -132,8 +151,9 @@ private struct TermChip: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button(term.isEnabled ? "Pause" : "Resume") { term.isEnabled.toggle() }
+            if term.isLearned { Button("Keep as my word") { term.isLearned = false } }
             Button("Remove", role: .destructive, action: onRemove)
         }
-        .help(term.isEnabled ? "Boosted. Click to pause." : "Paused. Click to resume.")
+        .help(help)
     }
 }

@@ -64,6 +64,8 @@ private struct SessionRow: View {
     @Environment(HistoryController.self) private var history
     @State private var hovering = false
 
+    private var editing: Bool { history.editingID == item.id }
+
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
             Text(item.at.formatted(date: .omitted, time: .shortened))
@@ -73,24 +75,30 @@ private struct SessionRow: View {
                 .padding(.top, 2)
             AppGlyph(bundleID: item.bundleID)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.text)
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(item.isCommand ? Theme.Palette.inkSecondary : Theme.Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
+                if editing {
+                    HistoryFixField(item: item, history: history)
+                } else {
+                    Text(item.text)
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(item.isCommand ? Theme.Palette.inkSecondary : Theme.Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let app = item.app {
                     Text(app).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkTertiary)
                 }
             }
             Spacer(minLength: Theme.Spacing.m)
-            HistoryRowTrailing(item: item, history: history, hovering: hovering)
-                .frame(minHeight: 20)
+            if !editing {
+                HistoryRowTrailing(item: item, history: history, hovering: hovering)
+                    .frame(minHeight: 20)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .background(hovering ? Theme.Palette.wash : .clear)
+        .background(hovering && !editing ? Theme.Palette.wash : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { history.copy(item) }
+        .onTapGesture { if !editing { history.copy(item) } }
         .help(item.canCopy ? "Click to copy" : "")
         .accessibilityAddTraits(item.canCopy ? .isButton : [])
     }

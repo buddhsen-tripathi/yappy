@@ -142,8 +142,23 @@ struct BrandTests {
 
     @Test func markStaysInsideItsBox() {
         let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+        for level in [0.0, 1, BrandMark.level(at: .now), 1.45] {
+            let bounds = YWaveShape(level: level).path(in: rect).boundingRect
+            #expect(rect.insetBy(dx: -0.5, dy: -0.5).contains(bounds), "level \(level)")
+        }
         let bounds = YWaveShape().path(in: rect).boundingRect
-        #expect(rect.insetBy(dx: -0.5, dy: -0.5).contains(bounds))
-        #expect(bounds.width > 50 && bounds.height > 60)
+        #expect(bounds.width > 75, "side bars widen the mark past the Y")
+        #expect(bounds.height > 70)
+    }
+
+    @Test func liveLevelMovesOnlyTheSideBars() {
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let rest = YWaveShape().path(in: rect)
+        let loud = YWaveShape(level: 1.4).path(in: rect)
+        #expect(rest.boundingRect == loud.boundingRect)  // the Y still sets the outer bounds
+        #expect(!rest.contains(CGPoint(x: 15, y: 28)))
+        #expect(loud.contains(CGPoint(x: 15, y: 28)))
+        #expect(rest.contains(CGPoint(x: 50, y: 70)) && loud.contains(CGPoint(x: 50, y: 70)))
+        #expect((0.55...1.45).contains(BrandMark.level(at: .now)))
     }
 }

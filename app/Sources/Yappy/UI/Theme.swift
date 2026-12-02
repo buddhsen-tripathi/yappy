@@ -1,23 +1,24 @@
 import AppKit
 import SwiftUI
 
-/// Yappy's design tokens. Matte charcoal surfaces, one ember-coral accent, serif headlines over
+/// Yappy's design tokens. Warm obsidian surfaces, one ember-coral accent, serif headlines over
 /// SF Pro body text. Views use these, never raw values.
 enum Theme {
     // MARK: Colour
 
     enum Palette {
         // Surfaces, darkest to lightest (dark mode) / quietest to brightest (light mode).
-        static let rail = adaptive(light: 0xF0EFEC, dark: 0x121212)
-        static let canvas = adaptive(light: 0xFAFAF8, dark: 0x171717)
-        static let card = adaptive(light: 0xFFFFFF, dark: 0x1F1F1F)
-        static let row = adaptive(light: 0xF3F2EF, dark: 0x242424)
+        // Dark mode is warm obsidian, light mode warm paper: neither is a neutral grey.
+        static let rail = adaptive(light: 0xF2EFEA, dark: 0x131211)
+        static let canvas = adaptive(light: 0xFBF9F6, dark: 0x181615)
+        static let card = adaptive(light: 0xFFFFFF, dark: 0x201E1C)
+        static let row = adaptive(light: 0xF4F1EC, dark: 0x272422)
         /// The obsidian of the app icon; the same in both modes.
-        static let obsidian = Color(nsColor: NSColor(hex: 0x141414, alpha: 1))
+        static let obsidian = Color(nsColor: NSColor(hex: 0x161412, alpha: 1))
 
-        static let hairline = adaptive(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.07)
+        static let hairline = adaptive(light: 0x2A1E12, dark: 0xFFF3E6, lightAlpha: 0.09, darkAlpha: 0.08)
         /// Hover and pressed fills.
-        static let wash = adaptive(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.04, darkAlpha: 0.05)
+        static let wash = adaptive(light: 0x2A1E12, dark: 0xFFF3E6, lightAlpha: 0.04, darkAlpha: 0.05)
         /// Dims the window behind a modal.
         static let scrim = Color.black.opacity(0.45)
 
@@ -31,7 +32,7 @@ enum Theme {
         static let warning = adaptive(light: 0xC77700, dark: 0xFFB020)
         static let ink = Color.primary
         static let inkSecondary = Color.secondary
-        static let inkTertiary = adaptive(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.32, darkAlpha: 0.32)
+        static let inkTertiary = adaptive(light: 0x2A1E12, dark: 0xFFF3E6, lightAlpha: 0.34, darkAlpha: 0.32)
 
         /// The Y-Wave mark's ember-to-coral glow (fixed: the mark looks the same on any surface).
         static let mark = LinearGradient(colors: [Color(nsColor: NSColor(hex: 0xFF6B4A, alpha: 1)),

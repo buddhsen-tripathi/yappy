@@ -59,7 +59,7 @@ enum AppIcon {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
             shape
-                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x1A1A1A, alpha: 1)), Theme.Palette.obsidian],
+                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x1E1B18, alpha: 1)), Theme.Palette.obsidian],
                                      startPoint: .top, endPoint: .bottom))
                 .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.22), location: 0),
                                                                    .init(color: .white.opacity(0), location: 0.18)],

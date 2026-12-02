@@ -49,10 +49,11 @@ struct MainWindow: View {
 /// Logo on top, pages in the middle, Settings at the foot. ⌘1–4 switch pages, ⌘, opens Settings.
 private struct Rail: View {
     @Environment(Navigation.self) private var navigation
+    @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(spacing: 6) {
-            Button { navigation.page = .home } label: { BrandMark(size: 24) }
+            Button { navigation.page = .home } label: { BrandMark(size: 24, isLive: state.phase == .listening) }
                 .buttonStyle(.plain)
                 .help("Yappy")
                 .padding(.bottom, 18)

@@ -29,6 +29,13 @@ struct Preferences: Codable, Equatable, Sendable {
         }
     }
 
+    enum AppTheme: String, Codable, CaseIterable, Identifiable, Sendable {
+        case system, light, dark
+
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+    }
+
     struct VocabularyTerm: Codable, Identifiable, Hashable, Sendable {
         var id = UUID()
         var text: String
@@ -42,6 +49,17 @@ struct Preferences: Codable, Equatable, Sendable {
     /// Core Audio UID of the chosen input; nil follows the system default.
     var microphoneUID: String?
     var playSounds = true
+    /// Silence other audio while listening, then restore it.
+    var muteWhileDictating = false
+    var theme = AppTheme.system
+    /// Keep a dormant pill on screen while idle.
+    var showPillAlways = false
+    /// Stay in the Dock and ⌘-Tab even with no window open.
+    var showInDock = false
+    /// Give the assistant card the window title and selected text.
+    var shareFocusContext = true
+    /// Record counts (never text) for Insights.
+    var keepStats = true
     var englishOnly = true
     /// A model bundle folder chosen in Settings; nil uses the built-in search order.
     var modelPath: String?
@@ -60,6 +78,12 @@ struct Preferences: Codable, Equatable, Sendable {
         hotkeyMode = (try? c.decodeIfPresent(HotkeyMode.self, forKey: .hotkeyMode)) ?? d.hotkeyMode
         microphoneUID = try c.decodeIfPresent(String.self, forKey: .microphoneUID)
         playSounds = try c.decodeIfPresent(Bool.self, forKey: .playSounds) ?? d.playSounds
+        muteWhileDictating = try c.decodeIfPresent(Bool.self, forKey: .muteWhileDictating) ?? d.muteWhileDictating
+        theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
+        showPillAlways = try c.decodeIfPresent(Bool.self, forKey: .showPillAlways) ?? d.showPillAlways
+        showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
+        shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext
+        keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         englishOnly = try c.decodeIfPresent(Bool.self, forKey: .englishOnly) ?? d.englishOnly
         modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath)
         vocabulary = try c.decodeIfPresent([VocabularyTerm].self, forKey: .vocabulary) ?? d.vocabulary

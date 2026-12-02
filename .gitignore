@@ -2,6 +2,7 @@
 __pycache__/
 /data/
 results/**/*.json
+results/**/*.log
 .context/
 exports/
 /runs/

@@ -22,7 +22,7 @@ struct WaveformView: View {
                     let h = max(barWidth, level * size.height)
                     let rect = CGRect(x: x, y: (size.height - h) / 2, width: barWidth, height: h)
                     context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                 with: .linearGradient(Gradient(colors: [Theme.Palette.ember, Theme.Palette.magenta]),
+                                 with: .linearGradient(Gradient(colors: [Theme.Palette.accent, Theme.Palette.coral]),
                                                        startPoint: CGPoint(x: 0, y: size.height), endPoint: .zero))
                     x += barWidth + spacing
                 }

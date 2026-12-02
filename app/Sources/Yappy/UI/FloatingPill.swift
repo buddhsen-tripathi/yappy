@@ -7,11 +7,13 @@ import SwiftUI
 final class FloatingPillController {
     private let panel: NSPanel
     private let state: AppState
+    private let store: PreferencesStore
     private static let size = NSSize(width: 360, height: 72)
     private static let bottomInset: CGFloat = 28
 
-    init(state: AppState) {
+    init(state: AppState, store: PreferencesStore) {
         self.state = state
+        self.store = store
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
@@ -22,7 +24,7 @@ final class FloatingPillController {
         panel.hasShadow = false  // the pill draws its own
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        let host = NSHostingView(rootView: PillView(state: state))
+        let host = NSHostingView(rootView: PillView(state: state, store: store))
         host.sizingOptions = []
         panel.contentView = host
         observe()
@@ -31,15 +33,15 @@ final class FloatingPillController {
     /// Shows the panel whenever the pill has something to say; SwiftUI animates the content itself.
     private func observe() {
         withObservationTracking {
-            update(for: state.phase)
+            update(for: state.phase, always: store.prefs.showPillAlways)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
     }
 
-    private func update(for phase: AppState.Phase) {
+    private func update(for phase: AppState.Phase, always: Bool) {
         switch phase {
-        case .listening, .transcribing, .acting, .error:
+        case _ where always, .listening, .transcribing, .acting, .error:
             if !panel.isVisible {
                 place()
                 panel.orderFrontRegardless()
@@ -61,10 +63,14 @@ final class FloatingPillController {
 /// The pill's content for each phase, morphing between them with a spring.
 struct PillView: View {
     let state: AppState
+    let store: PreferencesStore
 
     var body: some View {
         ZStack {
-            if let content {
+            if state.phase == .idle, store.prefs.showPillAlways {
+                DormantPill()
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            } else if let content {
                 PillShell { content }
                     .transition(.asymmetric(insertion: .scale(scale: 0.6).combined(with: .opacity),
                                             removal: .scale(scale: 0.85).combined(with: .opacity)))
@@ -72,6 +78,7 @@ struct PillView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Theme.Motion.morph, value: state.phase)
+        .animation(Theme.Motion.morph, value: store.prefs.showPillAlways)
     }
 
     private var content: AnyView? {
@@ -87,6 +94,21 @@ struct PillView: View {
         case .idle, .answering:
             nil
         }
+    }
+}
+
+/// The resting pill: a small dark capsule with a quiet waveform, waiting for the key.
+private struct DormantPill: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach([3.0, 5, 7, 5, 3], id: \.self) { h in
+                Capsule().fill(.white.opacity(0.45)).frame(width: 2, height: h)
+            }
+        }
+        .frame(width: 44, height: 14)
+        .background(Capsule().fill(Theme.Palette.obsidian.opacity(0.85)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
     }
 }
 
@@ -127,7 +149,7 @@ private struct TranscribingContent: View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: "waveform")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Palette.brand)
+                .foregroundStyle(Theme.Palette.accent)
                 .symbolEffect(.variableColor.iterative, options: .repeating)
             ShimmerText(text: "Transcribing")
         }

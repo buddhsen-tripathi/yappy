@@ -121,7 +121,7 @@ private struct AnswerCardView: View {
         ].compactMap { symbol, title, value in value.map { (symbol, title, $0) } }
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text("Context").font(Theme.Typography.label).foregroundStyle(Theme.Palette.inkSecondary)
+                MetricEyebrow("Context")
                 ForEach(rows, id: \.1) { symbol, title, value in
                     ContextRow(symbol: symbol, title: title, value: value)
                 }
@@ -152,7 +152,7 @@ private struct IntentChip: View {
         .foregroundStyle(.white)
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.xs + 1)
-        .background(Capsule().fill(Theme.Palette.brand))
+        .background(Capsule().fill(Theme.Palette.accent))
     }
 }
 

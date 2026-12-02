@@ -10,32 +10,32 @@ struct VocabularyPage: View {
     var body: some View {
         @Bindable var store = store
         PageScaffold("Vocabulary", subtitle: "Names, products and jargon Yappy should listen for. Changes apply to your next dictation.") {
-            Card(padding: Theme.Spacing.m) {
+            BentoCard(padding: Theme.Spacing.m) {
                 HStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(Theme.Palette.brand)
+                        .foregroundStyle(Theme.Palette.accent)
                     TextField("Add words or names, separated by commas", text: $draft)
                         .textFieldStyle(.plain)
                         .font(Theme.Typography.body)
                         .focused($fieldFocused)
                         .onSubmit(add)
                     Button("Add", action: add)
-                        .buttonStyle(BrandButtonStyle())
+                        .buttonStyle(PillButtonStyle(kind: .primary))
                         .disabled(Self.parse(draft).isEmpty)
                 }
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 HStack {
-                    SectionTitle(text: "Your words (\(store.prefs.vocabulary.count))")
+                    MetricEyebrow("Your words · \(store.prefs.vocabulary.count)")
                     Spacer()
                     if !store.prefs.vocabulary.isEmpty {
                         Text("Click a word to pause it").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
                     }
                 }
                 if store.prefs.vocabulary.isEmpty {
-                    Card {
+                    BentoCard {
                         EmptyState(symbol: "character.book.closed", title: "Teach Yappy your words",
                                    message: "Add the names of people, places, products and tools you say often. Try your own name first.")
                     }
@@ -49,7 +49,7 @@ struct VocabularyPage: View {
                 }
             }
 
-            Card {
+            BentoCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     HStack {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
@@ -125,8 +125,8 @@ private struct TermChip: View {
         .padding(.leading, Theme.Spacing.m)
         .padding(.trailing, Theme.Spacing.s)
         .padding(.vertical, Theme.Spacing.xs + 2)
-        .background(Capsule().fill(term.isEnabled ? AnyShapeStyle(Theme.Palette.ember.opacity(0.12)) : AnyShapeStyle(Theme.Palette.wash)))
-        .overlay(Capsule().strokeBorder(term.isEnabled ? Theme.Palette.ember.opacity(0.35) : Theme.Palette.hairline))
+        .background(Capsule().fill(term.isEnabled ? AnyShapeStyle(Theme.Palette.accentSoft) : AnyShapeStyle(Theme.Palette.wash)))
+        .overlay(Capsule().strokeBorder(term.isEnabled ? Theme.Palette.accent.opacity(0.4) : Theme.Palette.hairline))
         .contentShape(Capsule())
         .onTapGesture { term.isEnabled.toggle() }
         .onHover { hovering = $0 }

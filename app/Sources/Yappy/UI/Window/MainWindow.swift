@@ -1,55 +1,109 @@
 import SwiftUI
 
-/// The full Yappy window: Home, Vocabulary, Commands and Settings.
+/// The Yappy window: a slim icon rail beside an inset canvas, with Settings as a floating modal.
 struct MainWindow: View {
-    @Environment(AppState.self) private var state
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar(selection: Binding(get: { navigation.page }, set: { if let page = $0 { navigation.page = page } }))
-                .navigationSplitViewColumnWidth(Theme.Size.sidebarWidth)
-        } detail: {
-            switch navigation.page {
-            case .home: HomePage()
-            case .vocabulary: VocabularyPage()
-            case .commands: CommandsPage()
-            case .settings: SettingsPage()
+        ZStack {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: Theme.Size.titleStrip)  // traffic lights; drags the window
+                HStack(spacing: 0) {
+                    Rail()
+                    page
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.Palette.canvas)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Palette.hairline))
+                        .padding([.trailing, .bottom], 8)
+                }
+            }
+            .background(Theme.Palette.rail)
+
+            if navigation.isSettingsOpen {
+                Theme.Palette.scrim
+                    .onTapGesture { navigation.isSettingsOpen = false }
+                    .transition(.opacity)
+                SettingsModal { navigation.isSettingsOpen = false }
+                    .padding(Theme.Spacing.xxl)
+                    .transition(.scale(scale: 0.97).combined(with: .opacity))
             }
         }
-        .frame(minWidth: 780, minHeight: 540)
-        .tint(Theme.Palette.ember)
+        .ignoresSafeArea()
+        .frame(minWidth: 940, minHeight: 640)
+        .animation(Theme.Motion.enter, value: navigation.isSettingsOpen)
+        .tint(Theme.Palette.accent)
         .dockPresence()
     }
-}
 
-private struct Sidebar: View {
-    @Binding var selection: MainPage?
-    @Environment(AppState.self) private var state
-
-    var body: some View {
-        List(selection: $selection) {
-            ForEach(MainPage.allCases) { page in
-                Label(page.title, systemImage: page.symbol).tag(page)
-            }
-        }
-        .safeAreaInset(edge: .top) {
-            HStack(spacing: Theme.Spacing.s) {
-                BrandMark(size: 24)
-                Text("Yappy").font(Theme.Typography.brand)
-                Spacer()
-            }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.s)
-        }
-        .safeAreaInset(edge: .bottom) {
-            ModelStatusLine(model: state.model)
-                .padding(Theme.Spacing.m)
+    @ViewBuilder private var page: some View {
+        switch navigation.page {
+        case .home: HomePage()
+        case .insights: InsightsPage()
+        case .vocabulary: VocabularyPage()
+        case .commands: CommandsPage()
         }
     }
 }
 
-/// "● tier1_v1-coreml" in the sidebar footer.
+/// Logo on top, pages in the middle, Settings at the foot. ⌘1–4 switch pages, ⌘, opens Settings.
+private struct Rail: View {
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button { navigation.page = .home } label: { BrandMark(size: 24) }
+                .buttonStyle(.plain)
+                .help("Yappy")
+                .padding(.bottom, 18)
+            ForEach(Array(MainPage.allCases.enumerated()), id: \.element) { index, page in
+                RailButton(symbol: page.symbol, title: page.title, shortcut: KeyEquivalent(Character("\(index + 1)")),
+                           isSelected: navigation.page == page && !navigation.isSettingsOpen) {
+                    navigation.isSettingsOpen = false
+                    navigation.page = page
+                }
+            }
+            Spacer()
+            RailButton(symbol: "gearshape", title: "Settings", shortcut: ",", isSelected: navigation.isSettingsOpen) {
+                navigation.isSettingsOpen.toggle()
+            }
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 14)
+        .frame(width: Theme.Size.rail)
+    }
+}
+
+private struct RailButton: View {
+    let symbol: String
+    let title: String
+    let shortcut: KeyEquivalent
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(isSelected ? Theme.Palette.ink : Theme.Palette.inkSecondary)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? Theme.Palette.row : hovering ? Theme.Palette.wash : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isSelected ? Theme.Palette.hairline : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(shortcut, modifiers: .command)
+        .onHover { hovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+        .animation(Theme.Motion.fade, value: isSelected)
+    }
+}
+
+/// "● tier1_v1-coreml"
 struct ModelStatusLine: View {
     let model: AppState.ModelStatus
 
@@ -57,20 +111,16 @@ struct ModelStatusLine: View {
         HStack(spacing: Theme.Spacing.s) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(text).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 0)
         }
         .font(Theme.Typography.caption)
         .foregroundStyle(Theme.Palette.inkSecondary)
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.xs + 2)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.wash))
         .help(text)
     }
 
     private var text: String {
         switch model {
         case .loading(let what): what
-        case .ready(let name, _): name
+        case .ready(let name, let seconds): "\(name) · ready in \(seconds.formatted(.number.precision(.fractionLength(1)))) s"
         case .failed(let why): why
         }
     }
@@ -84,76 +134,45 @@ struct ModelStatusLine: View {
     }
 }
 
-/// Title, subtitle and scrolling content, centred at a readable width.
+/// Serif title, subtitle and scrolling content at a readable width.
 struct PageScaffold<Content: View, Accessory: View>: View {
     let title: String
     let subtitle: String
+    var maxWidth: CGFloat
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
 
-    init(_ title: String, subtitle: String, @ViewBuilder accessory: () -> Accessory = { EmptyView() },
-         @ViewBuilder content: () -> Content) {
+    init(_ title: String, subtitle: String, maxWidth: CGFloat = Theme.Size.pageMaxWidth,
+         @ViewBuilder accessory: () -> Accessory = { EmptyView() }, @ViewBuilder content: () -> Content) {
         self.title = title
         self.subtitle = subtitle
+        self.maxWidth = maxWidth
         self.accessory = accessory()
         self.content = content()
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                PageHeader(title: title, subtitle: subtitle) { accessory }
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title).font(Theme.Typography.pageTitle)
+                        Text(subtitle)
+                            .font(Theme.Typography.body)
+                            .foregroundStyle(Theme.Palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Theme.Spacing.l)
+                    accessory
+                }
                 content
             }
-            .padding(.horizontal, 36)
-            .padding(.vertical, 28)
-            .frame(maxWidth: Theme.Size.pageMaxWidth, alignment: .leading)
+            .padding(.horizontal, 44)
+            .padding(.top, 36)
+            .padding(.bottom, 44)
+            .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle(title)
-    }
-}
-
-struct PageHeader<Accessory: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder var accessory: Accessory
-
-    var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(title).font(Theme.Typography.pageTitle)
-                Text(subtitle)
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Theme.Spacing.l)
-            accessory
-        }
-    }
-}
-
-/// A friendly placeholder for empty lists.
-struct EmptyState: View {
-    let symbol: String
-    let title: String
-    let message: String
-
-    var body: some View {
-        VStack(spacing: Theme.Spacing.s) {
-            Image(systemName: symbol)
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(Theme.Palette.brand)
-                .padding(.bottom, Theme.Spacing.xs)
-            Text(title).font(Theme.Typography.heading)
-            Text(message)
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
+        .scrollContentBackground(.hidden)
     }
 }

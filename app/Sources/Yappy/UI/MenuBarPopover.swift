@@ -18,9 +18,8 @@ struct MenuBarPopover: View {
             HotkeyHint(store: store)
             Divider().opacity(0.5)
             HStack(spacing: Theme.Spacing.m) {
-                Button("Open Yappy") { open(.home) }
-                    .buttonStyle(BrandButtonStyle())
-                Button("Settings…") { open(.settings) }
+                PillButton("Open Yappy", kind: .primary) { open(.home) }
+                Button("Settings…") { openSettings() }
                     .keyboardShortcut(",")
                     .buttonStyle(.plain)
                     .font(Theme.Typography.caption)
@@ -42,6 +41,12 @@ struct MenuBarPopover: View {
         openWindow(id: WindowID.main)
         NSApp.activate()
     }
+
+    private func openSettings() {
+        navigation.isSettingsOpen = true
+        openWindow(id: WindowID.main)
+        NSApp.activate()
+    }
 }
 
 /// "Hold Left ⌥ to talk" with the on/off switch.
@@ -59,7 +64,7 @@ private struct HotkeyHint: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
-                .tint(Theme.Palette.ember)
+                .tint(Theme.Palette.accent)
         }
     }
 }
@@ -69,7 +74,7 @@ private struct Header: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            BrandMark(size: 26)
+            BrandMark(size: 26, style: .tile)
             Text("Yappy").font(Theme.Typography.brand)
             Spacer()
             StatusDot(phase: state.phase, model: state.model)
@@ -96,7 +101,7 @@ private struct StatusDot: View {
     private var status: (String, Color) {
         switch (phase, model) {
         case (.listening, _): ("Listening", Theme.Palette.live)
-        case (.transcribing, _): ("Transcribing", Theme.Palette.magenta)
+        case (.transcribing, _): ("Transcribing", Theme.Palette.coral)
         case (.error, _): ("Error", Theme.Palette.warning)
         case (_, .loading): ("Loading", Theme.Palette.warning)
         case (_, .failed): ("No model", Theme.Palette.warning)
@@ -113,7 +118,7 @@ private struct ModelCard: View {
         HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "cpu")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.Palette.brand)
+                .foregroundStyle(Theme.Palette.accent)
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.wash))
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
@@ -160,7 +165,7 @@ private struct PermissionsSection: View {
         let missing = Permission.allCases.filter { granted[$0] == false }
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             if !missing.isEmpty {
-                SectionTitle(text: "Permissions")
+                MetricEyebrow("Permissions")
                 ForEach(missing) { PermissionRow(permission: $0, isGranted: false) }
             }
         }
@@ -174,7 +179,7 @@ private struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            SectionTitle(text: "Recent")
+            MetricEyebrow("Recent")
             if history.isEmpty {
                 Text("Hold the hotkey, speak, let go.")
                     .font(Theme.Typography.body)
@@ -203,7 +208,7 @@ private struct HistoryRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
             Image(systemName: item.isCommand ? "command" : "text.cursor")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(item.isCommand ? AnyShapeStyle(Theme.Palette.brand) : AnyShapeStyle(Theme.Palette.inkSecondary))
+                .foregroundStyle(item.isCommand ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.inkSecondary))
                 .frame(width: 14)
             Text(item.text)
                 .font(Theme.Typography.body)

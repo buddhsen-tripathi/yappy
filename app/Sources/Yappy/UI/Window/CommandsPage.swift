@@ -12,12 +12,12 @@ struct CommandsPage: View {
             Button { editing = EditorItem(command: CustomCommand(phrase: "", action: .shortcut(KeyCombo(keyCode: 0, modifiers: 0, display: ""))), isNew: true) } label: {
                 Label("New command", systemImage: "plus")
             }
-            .buttonStyle(BrandButtonStyle(large: true))
+            .buttonStyle(PillButtonStyle(kind: .primary, large: true))
         } content: {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                SectionTitle(text: "Your commands")
+                MetricEyebrow("Your commands")
                 if store.prefs.commands.isEmpty {
-                    Card {
+                    BentoCard {
                         VStack(spacing: Theme.Spacing.l) {
                             EmptyState(symbol: "sparkles", title: "Make Yappy yours",
                                        message: "A few ideas to start from:")
@@ -30,7 +30,7 @@ struct CommandsPage: View {
                         }
                     }
                 } else {
-                    Card(padding: 0) {
+                    BentoCard(padding: 0) {
                         VStack(spacing: 0) {
                             ForEach($store.prefs.commands) { $command in
                                 CommandRow(command: $command,
@@ -47,8 +47,8 @@ struct CommandsPage: View {
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                SectionTitle(text: "Built in")
-                Card(padding: 0) {
+                MetricEyebrow("Built in")
+                BentoCard(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(Self.builtIns, id: \.phrase) { item in
                             BuiltInRow(phrase: item.phrase, detail: item.detail, symbol: item.symbol)
@@ -152,7 +152,7 @@ private struct BuiltInRow: View {
         HStack(spacing: Theme.Spacing.m) {
             Image(systemName: symbol)
                 .frame(width: 18)
-                .foregroundStyle(Theme.Palette.brand)
+                .foregroundStyle(Theme.Palette.accent)
             Text(phrase).font(Theme.Typography.title)
             Spacer(minLength: Theme.Spacing.m)
             Text(detail).font(Theme.Typography.body).foregroundStyle(Theme.Palette.inkSecondary)
@@ -192,10 +192,10 @@ struct CommandEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            Text(isNew ? "New command" : "Edit command").font(Theme.Typography.heading)
+            Text(isNew ? "New command" : "Edit command").font(Theme.Typography.modalTitle)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                SectionTitle(text: "When I say")
+                MetricEyebrow("When I say")
                 TextField("e.g. send it", text: $command.phrase)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 15, weight: .medium, design: .rounded))
@@ -204,7 +204,7 @@ struct CommandEditor: View {
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                SectionTitle(text: "Yappy will")
+                MetricEyebrow("Yappy will")
                 Picker("Action", selection: $kind) {
                     ForEach(CustomAction.Kind.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
                 }
@@ -238,6 +238,7 @@ struct CommandEditor: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add command" : "Save") {
                     var saved = command
@@ -246,13 +247,15 @@ struct CommandEditor: View {
                     onSave(saved)
                     dismiss()
                 }
+                .buttonStyle(PillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!isValid)
             }
         }
-        .padding(Theme.Spacing.xl)
-        .frame(width: 480)
-        .tint(Theme.Palette.ember)
+        .padding(28)
+        .frame(width: 500)
+        .background(Theme.Palette.canvas)
+        .tint(Theme.Palette.accent)
     }
 
     private var action: CustomAction {

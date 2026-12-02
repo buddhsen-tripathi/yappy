@@ -34,6 +34,12 @@ cp "$BIN" "$BUNDLE/Contents/MacOS/Yappy"
 cp "$APP_DIR/Resources/Info.plist" "$BUNDLE/Contents/Info.plist"
 plutil -replace YappyModelPath -string "$MODEL" "$BUNDLE/Contents/Info.plist"
 
+echo "› rendering the app icon"
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+"$BUNDLE/Contents/MacOS/Yappy" --export-iconset "$ICONSET"
+iconutil -c icns -o "$BUNDLE/Contents/Resources/AppIcon.icns" "$ICONSET"
+rm -rf "$(dirname "$ICONSET")"
+
 # A stable identity keeps Microphone/Accessibility grants across rebuilds; ad-hoc signatures change
 # every build, so macOS asks again (remove the stale Yappy entry in System Settings if it misbehaves).
 IDENTITY="${YAPPY_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \

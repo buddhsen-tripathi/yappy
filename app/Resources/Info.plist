@@ -8,6 +8,8 @@
 	<string>Yappy</string>
 	<key>CFBundleExecutable</key>
 	<string>Yappy</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.yappy.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>

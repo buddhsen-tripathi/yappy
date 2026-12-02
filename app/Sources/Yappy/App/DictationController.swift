@@ -11,7 +11,10 @@ final class DictationController {
 
     let state: AppState
     let store: PreferencesStore
+    let stats: StatsStore
     private let capture = AudioCapture()
+    private let outputMute = OutputMute()
+    private var muteTask: Task<Void, Never>?
     private let hotkeys = HotkeyMonitor()
     private let injector = TextInjector()
     private var router = CommandRouter()
@@ -27,9 +30,10 @@ final class DictationController {
     private var boostConfig: Keyterms.Config?
     private var loadGeneration = 0
 
-    init(state: AppState, store: PreferencesStore) {
+    init(state: AppState, store: PreferencesStore, stats: StatsStore) {
         self.state = state
         self.store = store
+        self.stats = stats
         hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkeys.onRelease = { [weak self] wasTap in self?.hotkeyReleased(wasTap: wasTap) }
         hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
@@ -66,6 +70,8 @@ final class DictationController {
             if prefs.hotkeyEnabled { hotkeys.start(prefs.hotkey) } else { hotkeys.stop() }
         }
         capture.preferredDeviceUID = prefs.microphoneUID
+        if old?.theme != prefs.theme { NSApp.appearance = prefs.theme.appearance }
+        if old?.showInDock != prefs.showInDock { DockPolicy.alwaysVisible = prefs.showInDock }
         if old?.commands != prefs.commands { router = CommandRouter(customCommands: prefs.commands) }
         if let old, old.modelPath != prefs.modelPath {
             Task { await loadModel() }
@@ -177,6 +183,13 @@ final class DictationController {
             try capture.start()
             state.transition(to: .listening)
             if store.prefs.playSounds { Chime.playStart() }
+            if store.prefs.muteWhileDictating {
+                muteTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(250))  // let the start chime play
+                    guard !Task.isCancelled else { return }
+                    self?.outputMute.engage()
+                }
+            }
         } catch {
             show(error: error.localizedDescription)
         }
@@ -184,22 +197,25 @@ final class DictationController {
 
     private func cancel() {
         stopOnRelease = false
+        restoreOutput()
         capture.stop()
         if state.phase.isBusy { state.transition(to: .idle) }
     }
 
     private func commit() {
         guard state.phase == .listening, let engine else { return cancel() }
+        restoreOutput()
         if store.prefs.playSounds { Chime.playStop() }
         Task {
             try? await Task.sleep(for: Self.releaseTail)
             let audio = capture.stop()
+            let seconds = Double(audio.count) / Double(AudioSpec.sampleRate)
             state.transition(to: .transcribing)
             let stopped = ContinuousClock.now
             do {
                 let transcript = try await engine.transcribe(audio)
                 let parsed = router.route(transcript, audio: audio)
-                perform(parsed, committedIn: stopped)
+                perform(parsed, committedIn: stopped, audioSeconds: seconds)
             } catch {
                 show(error: error.localizedDescription)
             }
@@ -209,10 +225,13 @@ final class DictationController {
 
     // MARK: Acting on what was said
 
-    private func perform(_ parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant) {
+    private func perform(_ parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant, audioSeconds: Double) {
+        let record = { self.record(parsed, started, audioSeconds: audioSeconds) }
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
-            record(parsed, started)
-            state.transition(to: .answering(AnswerCard(intent: assistant.kind, query: assistant.arg, context: focus)))
+            record()
+            var context = focus
+            if !store.prefs.shareFocusContext { (context.windowTitle, context.selectedText) = (nil, nil) }
+            state.transition(to: .answering(AnswerCard(intent: assistant.kind, query: assistant.arg, context: context)))
             return
         }
         guard !parsed.text.isEmpty || parsed.isCommand else {
@@ -221,10 +240,11 @@ final class DictationController {
         }
         let needsKeyboard = !parsed.text.isEmpty || parsed.actions.contains { !isOpenCommand($0) }
         guard !needsKeyboard || injector.canPost else {
-            return missingAccessibility(parsed, started)
+            record()
+            return missingAccessibility(parsed)
         }
         run(parsed)
-        record(parsed, started)
+        record()
         if let last = parsed.actions.last {
             state.transition(to: .acting(badge(for: last)))
             dismiss(after: Self.badgeDuration)
@@ -303,12 +323,11 @@ final class DictationController {
     }
 
     /// Don't lose what was said: leave it on the clipboard and ask for the permission (once).
-    private func missingAccessibility(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant) {
+    private func missingAccessibility(_ parsed: ParsedUtterance) {
         if !parsed.text.isEmpty {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(parsed.text, forType: .string)
         }
-        record(parsed, started)
         show(error: parsed.text.isEmpty ? "Allow Accessibility to run commands" : "Copied · allow Accessibility to type")
         if !askedForAccessibility {
             askedForAccessibility = true
@@ -323,7 +342,7 @@ final class DictationController {
         return " " + text
     }
 
-    private func record(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant) {
+    private func record(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant, audioSeconds: Double) {
         let ms = Int(((ContinuousClock.now - started) / .milliseconds(1)).rounded())
         let summary = parsed.actions.map { a in
             if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
@@ -332,6 +351,10 @@ final class DictationController {
         let text = ([parsed.text].filter { !$0.isEmpty } + summary).joined(separator: " · ")
         let words = parsed.text.split(whereSeparator: \.isWhitespace).count
         state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms, app: focus.appName, words: words))
+        if store.prefs.keepStats {
+            stats.add(DictationRecord(at: Date(), words: words, audioSeconds: audioSeconds, commitMs: ms,
+                                      app: focus.appName, bundleID: focus.bundleID, isCommand: parsed.isCommand))
+        }
     }
 
     // MARK: Transient states
@@ -341,9 +364,21 @@ final class DictationController {
     }
 
     private func show(error message: String) {
+        restoreOutput()
         capture.stop()
         state.transition(to: .error(message))
         dismiss(after: Self.errorDuration)
+    }
+
+    private func restoreOutput() {
+        muteTask?.cancel()
+        muteTask = nil
+        outputMute.release()
+    }
+
+    /// Never leave the user's Mac muted.
+    func shutdown() {
+        restoreOutput()
     }
 
     private func dismiss(after delay: Duration) {

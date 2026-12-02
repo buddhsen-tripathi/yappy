@@ -24,9 +24,9 @@ struct ShortcutRecorder: View {
             }
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.vertical, Theme.Spacing.s + 1)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.wash))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.row))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
-                .strokeBorder(recording ? Theme.Palette.ember : Theme.Palette.hairline, lineWidth: recording ? 1.5 : 1))
+                .strokeBorder(recording ? Theme.Palette.accent : Theme.Palette.hairline, lineWidth: recording ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

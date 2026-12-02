@@ -28,8 +28,8 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 580, height: 560)
-        .background(VisualEffect(material: .underWindowBackground).ignoresSafeArea())
-        .tint(Theme.Palette.ember)
+        .background(Theme.Palette.canvas.ignoresSafeArea())
+        .tint(Theme.Palette.accent)
         .pollingPermissions($granted)
         .dockPresence()
         .onDisappear { store.prefs.hasOnboarded = true }  // closing it early counts: don't nag
@@ -40,7 +40,7 @@ struct OnboardingView: View {
     @ViewBuilder private var content: some View {
         switch step {
         case .welcome:
-            StepLayout(icon: AnyView(BrandMark(size: 76)), title: "Welcome to Yappy",
+            StepLayout(icon: AnyView(BrandMark(size: 84, style: .tile)), title: "Welcome to Yappy",
                        message: "Talk in any app and Yappy types it. It runs entirely on this Mac and is tuned for accented English. Setup takes about a minute.") {
                 EmptyView()
             }
@@ -81,9 +81,9 @@ struct OnboardingView: View {
                         .focused($trialFocused)
                         .padding(Theme.Spacing.m)
                         .frame(width: 400, height: 96)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.wash))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.card))
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                            .strokeBorder(trialFocused ? Theme.Palette.ember.opacity(0.6) : Theme.Palette.hairline, lineWidth: 1.5))
+                            .strokeBorder(trialFocused ? Theme.Palette.accent.opacity(0.6) : Theme.Palette.hairline, lineWidth: 1.5))
                     if !state.isModelReady { ModelStatusLine(model: state.model).fixedSize() }
                 }
                 .onAppear { trialFocused = true }
@@ -104,7 +104,7 @@ struct OnboardingView: View {
             HStack(spacing: 6) {
                 ForEach(Step.allCases, id: \.self) { s in
                     Capsule()
-                        .fill(s == step ? AnyShapeStyle(Theme.Palette.brand) : AnyShapeStyle(Theme.Palette.hairline))
+                        .fill(s == step ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.hairline))
                         .frame(width: s == step ? 18 : 6, height: 6)
                 }
             }
@@ -117,15 +117,15 @@ struct OnboardingView: View {
                     .padding(.trailing, Theme.Spacing.s)
             }
             Button(primaryTitle, action: primary)
-                .buttonStyle(BrandButtonStyle(large: true))
+                .buttonStyle(PillButtonStyle(kind: .primary, large: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canContinue)
                 .opacity(canContinue ? 1 : 0.5)
         }
         .padding(.horizontal, Theme.Spacing.xl)
         .padding(.vertical, Theme.Spacing.l)
-        .background(Theme.Palette.wash)
-        .overlay(alignment: .top) { Divider() }
+        .background(Theme.Palette.rail)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 1) }
     }
 
     private var primaryTitle: String {
@@ -180,11 +180,11 @@ private struct StepLayout<Controls: View>: View {
     init(symbol: String, title: String, message: String, @ViewBuilder controls: () -> Controls) {
         self.init(icon: AnyView(
             Image(systemName: symbol)
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(Circle().fill(Theme.Palette.brand))
-                .shadow(color: Theme.Palette.magenta.opacity(0.35), radius: 16, y: 8)
+                .font(.system(size: 30, weight: .regular))
+                .foregroundStyle(Theme.Palette.accent)
+                .frame(width: 84, height: 84)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.Palette.card))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.Palette.hairline))
         ), title: title, message: message, controls: controls)
     }
 
@@ -218,7 +218,7 @@ private struct PermissionStatus: View {
                     .transition(.scale.combined(with: .opacity))
             } else {
                 Button(action) { Task { await permission.request() } }
-                    .buttonStyle(BrandButtonStyle(large: true))
+                    .buttonStyle(PillButtonStyle(kind: .primary, large: true))
                     .transition(.scale.combined(with: .opacity))
             }
         }

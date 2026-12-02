@@ -8,6 +8,7 @@ final class DictationController {
     static let releaseTail: Duration = .milliseconds(120)
     static let badgeDuration: Duration = .milliseconds(1100)
     static let errorDuration: Duration = .seconds(3)
+    static let copiedBadge = ActionBadge(symbol: "doc.on.clipboard", label: "Copied")
 
     let state: AppState
     let store: PreferencesStore
@@ -253,6 +254,15 @@ final class DictationController {
         guard !needsKeyboard || injector.canPost else {
             record()
             return missingAccessibility(parsed)
+        }
+        // Nothing focused to paste into: keep the words on the clipboard rather than send a ⌘V nowhere.
+        if !parsed.text.isEmpty, FocusContext.pasteTarget() == .none {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(parsed.text, forType: .string)
+            record()
+            state.transition(to: .acting(Self.copiedBadge))
+            dismiss(after: Self.badgeDuration)
+            return
         }
         run(parsed, beforeOpen: { landed = landed ?? .now })
         record()

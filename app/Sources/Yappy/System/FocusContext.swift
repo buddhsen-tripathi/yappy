@@ -31,9 +31,41 @@ struct FocusContext: Equatable, Sendable {
         }
         return context
     }
+
+    /// Whether a paste right now would land anywhere.
+    enum PasteTarget: Equatable, Sendable {
+        case available
+        /// Accessibility clearly reports nothing focused: no window, no element.
+        case none
+        /// Couldn't tell (no permission, an app that doesn't answer): paste as usual.
+        case unknown
+    }
+
+    @MainActor
+    static func pasteTarget() -> PasteTarget {
+        guard AXIsProcessTrusted() else { return .unknown }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return .none }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        return pasteTarget(focusedElement: element.copyError(kAXFocusedUIElementAttribute),
+                           focusedWindow: element.copyError(kAXFocusedWindowAttribute))
+    }
+
+    /// Only a definite "no value" for both counts as nowhere to paste: an error just means the
+    /// app didn't say, and plenty of apps take ⌘V without describing their focus.
+    nonisolated static func pasteTarget(focusedElement: AXError, focusedWindow: AXError) -> PasteTarget {
+        if focusedElement == .success || focusedWindow == .success { return .available }
+        if focusedElement == .noValue && focusedWindow == .noValue { return .none }
+        return .unknown
+    }
 }
 
 private extension AXUIElement {
+    func copyError(_ name: String) -> AXError {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, name as CFString, &value)
+    }
+
     func attribute<T>(_ name: String) -> T? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(self, name as CFString, &value) == .success else { return nil }

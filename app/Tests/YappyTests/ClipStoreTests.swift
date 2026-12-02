@@ -1,3 +1,4 @@
+import ApplicationServices
 import AVFoundation
 import Foundation
 import Testing
@@ -86,5 +87,19 @@ struct ClipStoreTests {
         let prefs = try JSONDecoder().decode(Preferences.self, from: Data(#"{"keepStats": false}"#.utf8))
         #expect(prefs.keepClips)
         #expect(!prefs.keepStats)
+    }
+}
+
+@Suite("Paste target")
+struct PasteTargetTests {
+    @Test func onlyADefiniteNothingSkipsThePaste() {
+        typealias F = FocusContext
+        #expect(F.pasteTarget(focusedElement: .success, focusedWindow: .noValue) == .available)
+        #expect(F.pasteTarget(focusedElement: .noValue, focusedWindow: .success) == .available)
+        #expect(F.pasteTarget(focusedElement: .noValue, focusedWindow: .noValue) == .none)
+        // An app that doesn't answer, or doesn't describe its focus, still gets the paste.
+        #expect(F.pasteTarget(focusedElement: .cannotComplete, focusedWindow: .noValue) == .unknown)
+        #expect(F.pasteTarget(focusedElement: .attributeUnsupported, focusedWindow: .noValue) == .unknown)
+        #expect(F.pasteTarget(focusedElement: .noValue, focusedWindow: .apiDisabled) == .unknown)
     }
 }

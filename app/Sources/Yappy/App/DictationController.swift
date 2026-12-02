@@ -18,6 +18,7 @@ final class DictationController {
     private var focus = FocusContext.empty
     private var dismissTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
+    private var askedForAccessibility = false
 
     init(state: AppState) {
         self.state = state
@@ -120,7 +121,17 @@ final class DictationController {
             return
         }
         guard injector.canPost else {
-            show(error: "Accessibility access needed to type")
+            // Don't lose what was said: leave it on the clipboard and ask for the permission (once).
+            if !parsed.text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(parsed.text, forType: .string)
+            }
+            record(parsed, started)
+            show(error: parsed.text.isEmpty ? "Allow Accessibility to run commands" : "Copied · allow Accessibility to type")
+            if !askedForAccessibility {
+                askedForAccessibility = true
+                Task { await Permission.accessibility.request() }
+            }
             return
         }
         if !parsed.text.isEmpty { injector.insert(spaced(parsed.text)) }

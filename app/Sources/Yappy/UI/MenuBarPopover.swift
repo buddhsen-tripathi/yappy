@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The menu bar window: status, model, missing permissions, recent dictations, and the way into
-/// the full Yappy window.
+/// The menu bar window: status, microphone, missing permissions, recent dictations, and the way
+/// into the full Yappy window. Model details live in Settings.
 struct MenuBarPopover: View {
     let state: AppState
     @Bindable var store: PreferencesStore
@@ -12,28 +12,28 @@ struct MenuBarPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Header(state: state)
-            ModelCard(model: state.model, memoryMB: state.memoryMB)
+            VStack(spacing: 0) {
+                MicrophoneRow(store: store)
+                Divider().overlay(Theme.Palette.hairline).padding(.leading, 44)
+                HotkeyRow(store: store)
+            }
+            .popoverCard()
             PermissionsSection()
             HistorySection(history: Array(state.history.prefix(5)))
-            HotkeyHint(store: store)
-            Divider().opacity(0.5)
+            Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
             HStack(spacing: Theme.Spacing.m) {
                 PillButton("Open Yappy", kind: .primary) { open(.home) }
-                Button("Settings…") { openSettings() }
-                    .keyboardShortcut(",")
-                    .buttonStyle(.plain)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                FooterLink("Settings…") { openSettings() }
+                    .keyboardShortcut(",")
+                FooterLink("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
-                    .buttonStyle(.plain)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
             }
         }
         .padding(Theme.Spacing.l)
         .frame(width: Theme.Size.popoverWidth)
+        .background(Theme.Palette.canvas)
+        .preferredColorScheme(store.prefs.theme.colorScheme)
     }
 
     private func open(_ page: MainPage) {
@@ -49,23 +49,99 @@ struct MenuBarPopover: View {
     }
 }
 
-/// "Hold Left ⌥ to talk" with the on/off switch.
-private struct HotkeyHint: View {
+extension View {
+    /// A raised card on the popover's canvas.
+    fileprivate func popoverCard() -> some View {
+        background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.Palette.hairline))
+    }
+}
+
+private struct FooterLink: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(Theme.Typography.caption)
+            .foregroundStyle(hovering ? Theme.Palette.ink : Theme.Palette.inkSecondary)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A leading symbol on a soft square, shared by the card rows.
+private struct RowSymbol: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.Palette.accent)
+            .frame(width: 24, height: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.Palette.accentSoft))
+    }
+}
+
+/// The input to dictate from, one click away. Auto-detect follows System Settings › Sound.
+private struct MicrophoneRow: View {
+    @Bindable var store: PreferencesStore
+    @State private var devices: [AudioInputDevice] = []
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            RowSymbol(name: "mic.fill")
+            Text("Microphone").font(Theme.Typography.body)
+            Spacer(minLength: Theme.Spacing.s)
+            Picker("Microphone", selection: $store.prefs.microphoneUID) {
+                Text(autoLabel).tag(String?.none)
+                if !devices.isEmpty { Divider() }
+                ForEach(devices) { Text($0.name).tag(Optional($0.uid)) }
+                if let uid = store.prefs.microphoneUID, !devices.contains(where: { $0.uid == uid }) {
+                    Text("Disconnected device").tag(Optional(uid))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .buttonStyle(.borderless)
+            .frame(maxWidth: 190, alignment: .trailing)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
+        .onAppear { devices = AudioDevices.inputs() }
+    }
+
+    private var autoLabel: String {
+        AudioDevices.defaultInputName().map { "Auto · \($0)" } ?? "Auto-detect"
+    }
+}
+
+/// "Hold or tap Left ⌥" with the on/off switch.
+private struct HotkeyRow: View {
     @Bindable var store: PreferencesStore
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "keyboard")
-                .foregroundStyle(Theme.Palette.inkSecondary)
-            Text(store.prefs.hotkeyEnabled ? store.prefs.hotkeyInstruction : "Push to talk is off")
+        HStack(spacing: Theme.Spacing.m) {
+            RowSymbol(name: "keyboard")
+            Text(store.prefs.hotkeyEnabled ? store.prefs.hotkeyLabel : "Push to talk is off")
                 .font(Theme.Typography.body)
+                .foregroundStyle(store.prefs.hotkeyEnabled ? Theme.Palette.ink : Theme.Palette.inkSecondary)
             Spacer()
             Toggle("Push to talk", isOn: $store.prefs.hotkeyEnabled)
                 .toggleStyle(.switch)
-                .controlSize(.small)
+                .controlSize(.mini)
                 .labelsHidden()
                 .tint(Theme.Palette.accent)
         }
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
     }
 }
 
@@ -110,53 +186,6 @@ private struct StatusDot: View {
     }
 }
 
-private struct ModelCard: View {
-    let model: AppState.ModelStatus
-    let memoryMB: Int
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: "cpu")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.Palette.accent)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.Palette.wash))
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(title).font(Theme.Typography.title).lineLimit(1)
-                Text(detail).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            if memoryMB > 0 {
-                Text("\(memoryMB) MB")
-                    .font(Theme.Typography.metric)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .padding(.vertical, Theme.Spacing.xxs + 1)
-                    .background(Capsule().strokeBorder(Theme.Palette.hairline))
-                    .help("Process memory (Neural Engine weights are not counted)")
-            }
-        }
-        .padding(Theme.Spacing.m)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.wash))
-    }
-
-    private var title: String {
-        switch model {
-        case .loading: "Parakeet · CoreML"
-        case .ready(let name, _): name
-        case .failed: "Model unavailable"
-        }
-    }
-
-    private var detail: String {
-        switch model {
-        case .loading(let what): "\(what)… (first launch compiles for the Neural Engine)"
-        case .ready(_, let seconds): "Neural Engine · ready in \(seconds.formatted(.number.precision(.fractionLength(1)))) s"
-        case .failed(let why): why
-        }
-    }
-}
-
 /// Shown only while something is missing; the Settings page always lists both.
 private struct PermissionsSection: View {
     @State private var granted: [Permission: Bool] = [:]
@@ -166,7 +195,10 @@ private struct PermissionsSection: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             if !missing.isEmpty {
                 MetricEyebrow("Permissions")
-                ForEach(missing) { PermissionRow(permission: $0, isGranted: false) }
+                VStack(spacing: 0) {
+                    ForEach(missing) { PermissionRow(permission: $0, isGranted: false) }
+                }
+                .popoverCard()
             }
         }
         .pollingPermissions($granted)
@@ -186,15 +218,15 @@ private struct HistorySection: View {
                     .foregroundStyle(Theme.Palette.inkSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.m)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.wash))
+                    .popoverCard()
             } else {
                 VStack(spacing: 0) {
                     ForEach(history) { item in
                         HistoryRow(item: item)
-                        if item.id != history.last?.id { Divider().opacity(0.4).padding(.leading, Theme.Spacing.m) }
+                        if item.id != history.last?.id { Divider().overlay(Theme.Palette.hairline).padding(.leading, Theme.Spacing.m) }
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.wash))
+                .popoverCard()
             }
         }
         .animation(Theme.Motion.enter, value: history)

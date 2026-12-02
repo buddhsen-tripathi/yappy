@@ -94,6 +94,9 @@ struct Preferences: Codable, Equatable, Sendable {
     /// "Hold or tap" / "Hold to talk", next to the key.
     var hotkeyGesture: String { tapForHandsFree ? "Hold or tap" : "Hold to talk" }
 
+    /// "Hold or tap Left ⌥" / "Hold Left ⌥ to talk", for the menu bar switch.
+    var hotkeyLabel: String { tapForHandsFree ? "Hold or tap \(hotkey.label)" : hotkeyInstruction }
+
     /// The whole gesture in one sentence, for Settings.
     var hotkeyDetail: String {
         tapForHandsFree

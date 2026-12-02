@@ -137,6 +137,15 @@ extension Preferences.AppTheme {
         case .dark: NSAppearance(named: .darkAqua)
         }
     }
+
+    /// For windows that don't pick up `NSApp.appearance` (the menu bar window); `nil` follows the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }
 
 // MARK: Glass

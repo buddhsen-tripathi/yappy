@@ -243,13 +243,16 @@ struct ArcGauge<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let diameter = min(geo.size.width, geo.size.height * 2) - lineWidth
+            // The circle is inset by half the stroke so the arc's crown stays inside the frame.
+            let diameter = min(geo.size.width, geo.size.height * 2)
             ZStack {
                 arc(to: 1).stroke(Theme.Palette.row, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                arc(to: max(0.001, min(1, fraction)))
-                    .stroke(LinearGradient(colors: [Theme.Palette.accent, Theme.Palette.coral], startPoint: .leading, endPoint: .trailing),
-                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .animation(Theme.Motion.enter, value: fraction)
+                if fraction > 0 {  // nothing to show yet: just the track, no stray dot
+                    arc(to: min(1, fraction))
+                        .stroke(LinearGradient(colors: [Theme.Palette.accent, Theme.Palette.coral], startPoint: .leading, endPoint: .trailing),
+                                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                        .animation(Theme.Motion.enter, value: fraction)
+                }
             }
             .frame(width: diameter, height: diameter)
             .frame(width: geo.size.width, height: diameter / 2 + lineWidth / 2, alignment: .top)
@@ -262,7 +265,7 @@ struct ArcGauge<Content: View>: View {
 
     /// The top half of a circle, left to right, cut at `fraction`.
     private func arc(to fraction: Double) -> some Shape {
-        Circle().trim(from: 0.5, to: 0.5 + 0.5 * fraction)
+        Circle().inset(by: lineWidth / 2).trim(from: 0.5, to: 0.5 + 0.5 * fraction)
     }
 }
 

@@ -78,10 +78,10 @@ private struct LatencyCard: View {
     var body: some View {
         BentoCard {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                Headline(value: summary.averageCommitMs.map { "\($0) ms" } ?? "–", label: "Release → text")
+                Headline(value: summary.medianCommitMs.map { "\($0) ms" } ?? "–", label: "Release → text · median")
                 Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
-                Fact(symbol: "command", text: "\(summary.commandsRun.formatted()) commands run")
-                Fact(symbol: "waveform", text: "\(summary.dictations.formatted()) dictations")
+                Fact(symbol: "command", text: "\(summary.commandsRun.counted("command")) run")
+                Fact(symbol: "waveform", text: summary.dictations.counted("dictation"))
                 Fact(symbol: "lock.fill", text: "100% On-Device", accent: true)
             }
         }
@@ -127,7 +127,7 @@ private struct TotalWordsCard: View {
                         }
                     }
                     .frame(height: 6)
-                    Text("\((next.target - summary.totalWords).formatted()) words to \(next.target.formatted())")
+                    Text("\((next.target - summary.totalWords).counted("word")) to \(next.target.formatted())")
                         .font(Theme.Typography.metric)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                 }
@@ -162,7 +162,7 @@ private struct AppUsageCard: View {
                             HorizontalBarRow(icon: AppIcons.icon(bundleID: app.bundleID), label: app.name,
                                              fraction: Double(app.words) / Double(peak),
                                              share: "\(Int((Double(app.words) / Double(total) * 100).rounded()))%",
-                                             detail: "\(app.words.formatted()) words")
+                                             detail: app.words.counted("word"))
                         }
                     }
                 }
@@ -190,7 +190,7 @@ private struct StreakCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(summary.currentStreak) day streak").font(Theme.Typography.cardTitle)
                     Spacer()
-                    MetricEyebrow("Longest | \(summary.longestStreak) \(summary.longestStreak == 1 ? "day" : "days")")
+                    MetricEyebrow("Longest | \(summary.longestStreak.counted("day"))")
                 }
                 GeometryReader { geo in
                     StreakHeatmap(activity: activity, streak: summary.streakDays,

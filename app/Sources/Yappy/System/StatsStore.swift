@@ -26,7 +26,8 @@ struct StatsSummary: Equatable, Sendable {
     var commandsRun = 0
     /// Dictated words per minute of speech; nil until there's enough audio to say.
     var wordsPerMinute: Int?
-    var averageCommitMs: Int?
+    /// Typical release → text time (p50), so one slow outlier doesn't move it.
+    var medianCommitMs: Int?
     /// Apps by words dictated into them, most first.
     var apps: [AppUsage] = []
     /// Words per day, keyed by start of day.
@@ -54,7 +55,7 @@ struct StatsSummary: Equatable, Sendable {
             wordsPerMinute = Int((Double(spoken.reduce(0) { $0 + $1.words }) / (seconds / 60)).rounded())
         }
         if !records.isEmpty {
-            averageCommitMs = Int((Double(records.reduce(0) { $0 + $1.commitMs }) / Double(records.count)).rounded())
+            medianCommitMs = Int(PauseDetector.percentile(records.map { Double($0.commitMs) }.sorted(), 50).rounded())
         }
 
         var byApp: [String: (bundleID: String?, words: Int)] = [:]
@@ -112,12 +113,19 @@ struct StatsSummary: Equatable, Sendable {
         switch totalWords {
         case 0: "Your first words are one key away."
         case ..<250: "Your first page is on its way."
-        case ..<7_500: "You've filled about \((totalWords / 250).formatted()) pages."
+        case ..<7_500: "You've filled about \((totalWords / 250).counted("page"))."
         case ..<45_000: "That's a short story's worth of words."
         case ..<90_000: "That's most of a novel."
         default:
             "That's \((Double(totalWords) / 90_000).formatted(.number.precision(.fractionLength(1)))) novels' worth of words."
         }
+    }
+}
+
+extension Int {
+    /// "1 word", "1,204 words".
+    func counted(_ singular: String, _ plural: String? = nil) -> String {
+        "\(formatted()) \(self == 1 ? singular : plural ?? singular + "s")"
     }
 }
 

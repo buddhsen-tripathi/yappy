@@ -22,7 +22,7 @@ struct StatsTests {
         let summary = StatsSummary([], calendar: calendar, now: now)
         #expect(summary.totalWords == 0)
         #expect(summary.wordsPerMinute == nil)
-        #expect(summary.averageCommitMs == nil)
+        #expect(summary.medianCommitMs == nil)
         #expect(summary.currentStreak == 0)
         #expect(summary.nextMilestone.target == 1_000)
     }
@@ -40,7 +40,22 @@ struct StatsTests {
                                    calendar: calendar, now: now)
         #expect(summary.dictations == 2)
         #expect(summary.commandsRun == 1)
-        #expect(summary.averageCommitMs == 75)
+        #expect(summary.medianCommitMs == 75)
+    }
+
+    @Test func latencyIsTheMedian() {
+        let summary = StatsSummary([100, 120, 110, 5_000].map { record(daysAgo: 0, ms: $0) }, calendar: calendar, now: now)
+        #expect(summary.medianCommitMs == 115)  // the mean would be 1,333
+    }
+
+    @Test func countsAgreeWithTheirNouns() {
+        #expect(1.counted("word") == "1 word")
+        #expect(0.counted("word") == "0 words")
+        #expect(1_204.counted("word") == "1,204 words")
+        #expect(2.counted("day") == "2 days")
+        #expect(1.counted("dictation") == "1 dictation")
+        let onePage = StatsSummary([record(daysAgo: 0, words: 300)], calendar: calendar, now: now)
+        #expect(onePage.milestoneCaption == "You've filled about 1 page.")
     }
 
     @Test func appsSortedByWords() {

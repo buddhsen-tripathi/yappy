@@ -226,7 +226,10 @@ final class DictationController {
     // MARK: Acting on what was said
 
     private func perform(_ parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant, audioSeconds: Double) {
-        let record = { self.record(parsed, started, audioSeconds: audioSeconds) }
+        // Latency ends when the text lands, or just before an app launch: opening an app takes as
+        // long as the app does, and isn't dictation speed.
+        var landed: ContinuousClock.Instant?
+        let record = { self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audioSeconds: audioSeconds) }
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
             var context = focus
@@ -243,7 +246,7 @@ final class DictationController {
             record()
             return missingAccessibility(parsed)
         }
-        run(parsed)
+        run(parsed, beforeOpen: { landed = landed ?? .now })
         record()
         if let last = parsed.actions.last {
             state.transition(to: .acting(badge(for: last)))
@@ -255,7 +258,7 @@ final class DictationController {
 
     /// Types the text and runs the actions in order. Consecutive text (dictation, new line, snippets)
     /// goes out as one paste: two pastes in a row can race on the clipboard.
-    private func run(_ parsed: ParsedUtterance) {
+    private func run(_ parsed: ParsedUtterance, beforeOpen: () -> Void) {
         var pending = parsed.text.isEmpty ? "" : spaced(parsed.text)
         func flush() {
             injector.insert(pending)
@@ -283,6 +286,7 @@ final class DictationController {
                     injector.press(combo)
                 case .open(let target):
                     flush()
+                    beforeOpen()
                     Self.open(target)
                 }
             case .search, .ask, .rewrite: break  // the assistant card
@@ -342,8 +346,11 @@ final class DictationController {
         return " " + text
     }
 
-    private func record(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant, audioSeconds: Double) {
-        let ms = Int(((ContinuousClock.now - started) / .milliseconds(1)).rounded())
+    static func milliseconds(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> Int {
+        Int(((end - start) / .milliseconds(1)).rounded())
+    }
+
+    private func record(_ parsed: ParsedUtterance, ms: Int, audioSeconds: Double) {
         let summary = parsed.actions.map { a in
             if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
             return "↳ \(customCommand(a)?.phrase ?? ActionBadge(a).label)"

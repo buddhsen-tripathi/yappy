@@ -125,6 +125,9 @@ struct StatsTests {
         #expect(prefs.theme == .system)
         #expect(!prefs.muteWhileDictating && !prefs.showPillAlways && !prefs.showInDock)
         #expect(prefs.shareFocusContext && prefs.keepStats)
+        #expect(prefs.sidebarCollapsed)
+        let expanded = try JSONDecoder().decode(Preferences.self, from: Data(#"{"sidebarCollapsed": false}"#.utf8))
+        #expect(!expanded.sidebarCollapsed)
     }
 }
 

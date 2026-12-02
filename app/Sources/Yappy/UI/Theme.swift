@@ -66,6 +66,9 @@ enum Theme {
         static let popoverWidth: CGFloat = 340
         static let cardWidth: CGFloat = 440
         static let rail: CGFloat = 54
+        static let railExpanded: CGFloat = 196
+        /// Where the title strip's own controls start, clear of the traffic lights.
+        static let trafficLightsInset: CGFloat = 78
         static let titleStrip: CGFloat = 34
         static let pageMaxWidth: CGFloat = 900
     }

@@ -48,6 +48,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var showPillAlways = false
     /// Stay in the Dock and ⌘-Tab even with no window open.
     var showInDock = false
+    /// The window's navigation rail shows icons only (true) or icons with labels.
+    var sidebarCollapsed = true
     /// Give the assistant card the window title and selected text.
     var shareFocusContext = true
     /// Record counts (never text) for Insights.
@@ -76,6 +78,7 @@ struct Preferences: Codable, Equatable, Sendable {
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
         showPillAlways = try c.decodeIfPresent(Bool.self, forKey: .showPillAlways) ?? d.showPillAlways
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
+        sidebarCollapsed = try c.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? d.sidebarCollapsed
         shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         englishOnly = try c.decodeIfPresent(Bool.self, forKey: .englishOnly) ?? d.englishOnly

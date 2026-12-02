@@ -1,15 +1,24 @@
 import SwiftUI
 
-/// The Yappy window: a slim icon rail beside an inset canvas, with Settings as a floating modal.
+/// The Yappy window: a navigation rail beside an inset canvas, with Settings as a floating modal.
+/// The rail collapses to icons or expands with labels (⌘\), and remembers which.
 struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
+    @Environment(PreferencesStore.self) private var store
 
     var body: some View {
+        let collapsed = store.prefs.sidebarCollapsed
         ZStack {
             VStack(spacing: 0) {
-                Color.clear.frame(height: Theme.Size.titleStrip)  // traffic lights; drags the window
+                // Traffic lights, the sidebar toggle beside them; the rest drags the window.
                 HStack(spacing: 0) {
-                    Rail()
+                    SidebarToggle(collapsed: collapsed) { store.prefs.sidebarCollapsed.toggle() }
+                        .padding(.leading, Theme.Size.trafficLightsInset)
+                    Spacer()
+                }
+                .frame(height: Theme.Size.titleStrip)
+                HStack(spacing: 0) {
+                    Rail(collapsed: collapsed)
                     page
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Theme.Palette.canvas)
@@ -19,6 +28,7 @@ struct MainWindow: View {
                 }
             }
             .background(Theme.Palette.rail)
+            .animation(Theme.Motion.enter, value: collapsed)
 
             if navigation.isSettingsOpen {
                 Theme.Palette.scrim
@@ -46,38 +56,80 @@ struct MainWindow: View {
     }
 }
 
+private struct SidebarToggle: View {
+    let collapsed: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(hovering ? Theme.Palette.ink : Theme.Palette.inkSecondary)
+                .frame(width: 28, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? Theme.Palette.wash : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("\\", modifiers: .command)
+        .onHover { hovering = $0 }
+        .help(collapsed ? "Show sidebar labels (⌘\\)" : "Collapse sidebar (⌘\\)")
+        .accessibilityLabel(collapsed ? "Expand sidebar" : "Collapse sidebar")
+    }
+}
+
 /// Logo on top, pages in the middle, Settings at the foot. ⌘1–4 switch pages, ⌘, opens Settings.
 private struct Rail: View {
+    let collapsed: Bool
     @Environment(Navigation.self) private var navigation
     @Environment(AppState.self) private var state
 
     var body: some View {
-        VStack(spacing: 6) {
-            Button { navigation.page = .home } label: { BrandMark(size: 24, isLive: state.phase == .listening) }
-                .buttonStyle(.plain)
-                .help("Yappy")
-                .padding(.bottom, 18)
+        VStack(alignment: .leading, spacing: 6) {
+            Button { navigation.page = .home } label: {
+                HStack(spacing: 10) {
+                    BrandMark(size: 24, isLive: state.phase == .listening)
+                    if !collapsed {
+                        Text("Yappy")
+                            .font(.system(size: 19, weight: .regular, design: .serif))
+                            .foregroundStyle(Theme.Palette.ink)
+                            .fixedSize()
+                            .transition(.opacity.combined(with: .move(edge: .leading)))
+                    }
+                }
+                .frame(width: collapsed ? 36 : nil, alignment: collapsed ? .center : .leading)
+                .padding(.leading, collapsed ? 0 : 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Yappy")
+            .padding(.bottom, 18)
             ForEach(Array(MainPage.allCases.enumerated()), id: \.element) { index, page in
-                RailButton(symbol: page.symbol, title: page.title, shortcut: KeyEquivalent(Character("\(index + 1)")),
+                RailButton(symbol: page.symbol, title: page.title, collapsed: collapsed,
+                           shortcut: KeyEquivalent(Character("\(index + 1)")),
                            isSelected: navigation.page == page && !navigation.isSettingsOpen) {
                     navigation.isSettingsOpen = false
                     navigation.page = page
                 }
             }
             Spacer()
-            RailButton(symbol: "gearshape", title: "Settings", shortcut: ",", isSelected: navigation.isSettingsOpen) {
+            RailButton(symbol: "gearshape", title: "Settings", collapsed: collapsed, shortcut: ",",
+                       isSelected: navigation.isSettingsOpen) {
                 navigation.isSettingsOpen.toggle()
             }
         }
+        .padding(.horizontal, 9)
         .padding(.top, 4)
         .padding(.bottom, 14)
-        .frame(width: Theme.Size.rail)
+        .frame(width: collapsed ? Theme.Size.rail : Theme.Size.railExpanded, alignment: .leading)
+        .clipped()
     }
 }
 
 private struct RailButton: View {
     let symbol: String
     let title: String
+    let collapsed: Bool
     let shortcut: KeyEquivalent
     let isSelected: Bool
     let action: () -> Void
@@ -85,20 +137,32 @@ private struct RailButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(isSelected ? Theme.Palette.ink : Theme.Palette.inkSecondary)
-                .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? Theme.Palette.row : hovering ? Theme.Palette.wash : .clear))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? Theme.Palette.hairline : .clear))
-                .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .regular))
+                    .frame(width: 20)
+                if !collapsed {
+                    Text(title)
+                        .font(Theme.Typography.body)
+                        .fixedSize()
+                        .transition(.opacity)
+                    Spacer(minLength: 0)
+                }
+            }
+            .foregroundStyle(isSelected ? Theme.Palette.ink : Theme.Palette.inkSecondary)
+            .padding(.horizontal, 8)
+            .frame(width: collapsed ? 36 : nil, height: 36)
+            .frame(maxWidth: collapsed ? nil : .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isSelected ? Theme.Palette.row : hovering ? Theme.Palette.wash : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(isSelected ? Theme.Palette.hairline : .clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(shortcut, modifiers: .command)
         .onHover { hovering = $0 }
-        .help(title)
+        .help(collapsed ? title : "")
         .accessibilityLabel(title)
         .animation(Theme.Motion.fade, value: isSelected)
     }

@@ -7,17 +7,19 @@ in one flat ``<root>`` so the relative audio paths have no ``..``.
   source          groups                                   splits
   afrispeech      nigerian (country == NG)                 official train / dev / test(=eval)
   commonvoice     spanish, arabic, eastern_european,       by speaker hash: eval 10%, dev 5%
-                  nigerian, native (US/England, replay)
+                  nigerian (Nigerian + West African),
+                  native (US/England, replay)
   l2arctic        arabic, spanish, other_l2                held-out speakers AND held-out prompts
                                                            (every speaker reads the same prompts)
-  voxpopuli       spanish, eastern_european, other_l2      eval only (no punctuation or case,
-                                                           clips cut mid-sentence)
+  voxpopuli       spanish, eastern_european, other_l2      by speaker: train 60%, dev 20%, eval 20%
+                                                           (raw text: repunctuate before training)
   librispeech_pc  native (replay, punctuated)              train-clean-* = train, dev-clean = dev
   saa             arabic, nigerian, spanish, e. european   eval only (Speech Accent Archive:
                                                            one paragraph, many speakers)
   ami             conversational (meetings, ihm mics)      official train / validation(=dev) / test(=eval)
 
-Every source's licence is in ``LICENSES``; ``mix --commercial-only`` keeps only CC0 / CC BY 4.0.
+Every source's licence is in ``LICENSES``; ``mix --commercial-only`` keeps only CC0 / CC BY 4.0 speech
+and Apache-2.0 synthetic speech (the Kokoro command clips).
 
 EdAcc never appears here. It stays the bake-off's eval set.
 """
@@ -37,8 +39,10 @@ from yappy.tier1 import manifest as M
 # Licences (of the audio AND transcripts a source contributes)
 # ----------------------------------------------------------------------------
 
-CC0, CC_BY = "CC0 1.0", "CC BY 4.0"
-COMMERCIAL_OK = frozenset({CC0, CC_BY})
+CC0, CC_BY, APACHE = "CC0 1.0", "CC BY 4.0", "Apache-2.0"
+# What a commercially usable release may train on: CC0 / CC BY 4.0 speech, plus synthetic speech from
+# an Apache-2.0 TTS model (Kokoro-82M) whose output carries no further restriction.
+COMMERCIAL_OK = frozenset({CC0, CC_BY, APACHE})
 APPLE_TTS = "macOS system voices (Apple licence: personal, non-commercial use)"
 LICENSES = {
     "afrispeech": "CC BY-NC-SA 4.0",
@@ -50,7 +54,11 @@ LICENSES = {
     "ami": CC_BY,
     "commands_tts": APPLE_TTS,
     "commands_splice": APPLE_TTS,  # bank commands are TTS too; the spliced speech adds its own licence
+    "commands_kokoro": APACHE,  # Kokoro-82M (hexgrad/Kokoro-82M)
+    "commands_kokoro_splice": APACHE,  # + the spliced speech's licence
 }
+COMMAND_TTS_SOURCES = ("commands_tts", "commands_kokoro")
+COMMAND_SPLICE_SOURCES = ("commands_splice", "commands_kokoro_splice")
 # Speaker-id prefix -> source, for spliced command clips (they carry the real speech's speaker).
 SPEAKER_SOURCE = {"afrispeech": "afrispeech", "cv": "commonvoice", "l2arctic": "l2arctic",
                   "voxpopuli": "voxpopuli", "librispeech": "librispeech_pc", "saa": "saa", "ami": "ami"}
@@ -59,7 +67,7 @@ SPEAKER_SOURCE = {"afrispeech": "afrispeech", "cv": "commonvoice", "l2arctic": "
 def row_licenses(r: dict) -> list[str]:
     """Every licence a manifest row is bound by (unknown sources say so, and are not commercial-clean)."""
     out = [LICENSES.get(r["source"], f"unknown ({r['source']})")]
-    if r["source"] == "commands_splice":
+    if r["source"] in COMMAND_SPLICE_SOURCES:
         under = SPEAKER_SOURCE.get(str(r.get("speaker", "")).split(":")[0])
         out.append(LICENSES[under] if under else f"unknown speech ({r.get('speaker')})")
     return out
@@ -292,8 +300,23 @@ def build_afrispeech_mirror(root: Path, repos=AFRISPEECH_MIRRORS, workers: int =
 # Common Voice English (accent-filtered; local download from the Mozilla Data Collective)
 # ----------------------------------------------------------------------------
 
+# Nigerian and wider West African English. Common Voice's accent field is free text naming a country,
+# a language or the region. The group keeps the name "nigerian" (that is the target), and each row
+# records which label matched (``accent``), so mix_report.json shows speakers and hours per label.
+CV_WEST_AFRICAN = {
+    "nigerian": r"nigeria|naija",
+    "yoruba": r"yoruba",
+    "igbo": r"igbo|\bibo\b",
+    "hausa": r"hausa",
+    "pidgin": r"pidgin",
+    "ghanaian": r"ghana|\bakan\b|\btwi\b",
+    "sierra leonean": r"sierra leon",
+    "liberian": r"liberia",
+    "gambian": r"gambia",
+    "west african": r"west africa",
+}
 CV_GROUPS = {
-    "nigerian": r"nigeria|yoruba|igbo|hausa|naija",
+    "nigerian": "|".join(CV_WEST_AFRICAN.values()),
     "spanish": r"spain|spanish|castil|catal|latin ameri|mexic|argentin|colombia|chile|peru|venezuel|"
                r"ecuador|bolivia|uruguay|paraguay|cuba|dominican|puerto ric|guatemal|hondur|salvador|"
                r"nicaragua|costa ric|panam",
@@ -317,6 +340,12 @@ def cv_group(accents: str) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def cv_accent(accents: str) -> str | None:
+    """The West African label an accent field matched first ("Ghanaian English" -> "ghanaian")."""
+    a = accents.strip().lower()
+    return next((k for k, rx in CV_WEST_AFRICAN.items() if re.search(rx, a)), None)
+
+
 def build_commonvoice(root: Path, cv_dir: Path, workers: int = 8, tsv: str = "validated.tsv",
                       max_per_speaker: int = 200, native_per_speaker: int = 20,
                       eval_frac: float = 0.10, dev_frac: float = 0.05) -> dict[str, list[dict]]:
@@ -330,18 +359,24 @@ def build_commonvoice(root: Path, cv_dir: Path, workers: int = 8, tsv: str = "va
         rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
     cols = list(rows[0])
     c_acc = [c for c in cols if c in ("accents", "accent")]
-    picked, groups = [], Counter()
+    picked, groups, west = [], Counter(), {}
     for r in rows:
-        g = next((x for c in c_acc if (x := cv_group(r.get(c) or ""))), None)
+        acc = next((v for c in c_acc if cv_group(v := r.get(c) or "")), "")
+        g = cv_group(acc) if acc else None
         if not g:
             continue
         text = M.clean_text(r["sentence"])
         if not text:
             continue
         groups[g] += 1
+        extra = {}
+        if g == "nigerian":
+            extra["accent"] = cv_accent(acc)
+            west.setdefault(extra["accent"], set()).add(r["client_id"])
         picked.append(M.row(Path("audio/commonvoice") / (Path(r["path"]).stem + ".flac"), text, 0.0,
-                            f"cv:{r['client_id']}", "commonvoice", g, src=str(cv_dir / "clips" / r["path"])))
+                            f"cv:{r['client_id']}", "commonvoice", g, src=str(cv_dir / "clips" / r["path"]), **extra))
     print(f"  commonvoice: {dict(groups)} candidate clips", flush=True)
+    print(f"  commonvoice west african speakers: {({k: len(v) for k, v in sorted(west.items())})}", flush=True)
     native = [r for r in picked if r["group"] == "native"]
     accented = [r for r in picked if r["group"] != "native"]
     picked = M.cap_per_speaker(accented, max_per_speaker) + M.cap_per_speaker(native, native_per_speaker)

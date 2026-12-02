@@ -62,7 +62,7 @@ looks for `yappy-0.1-beta-coreml` first and falls back to an earlier `tier1_v1-c
 | | |
 |---|---|
 | Base | [`nvidia/parakeet-tdt-0.6b-v3`](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) |
-| Training data | CC0 1.0 and CC BY 4.0 only: Common Voice, VoxPopuli, LibriSpeech(-PC), AMI Meetings |
+| Training data | CC0 1.0 and CC BY 4.0 speech (Common Voice, VoxPopuli, LibriSpeech(-PC), AMI Meetings) and Kokoro-82M command clips (Apache-2.0) |
 | Format | CoreML: 4-bit palettes on the encoder's feed-forward layers, int8 elsewhere; Neural Engine |
 | Licence | CC BY 4.0 (weights), MIT (code) |
 
@@ -108,6 +108,7 @@ python -m yappy.tier1 commonvoice --root data/tier1 --cv-dir /data/cv-corpus-en
 python -m yappy.tier1 voxpopuli   --root data/tier1
 python -m yappy.tier1 librispeech-pc --root data/tier1
 python -m yappy.tier1 ami         --root data/tier1
+python -m yappy.tier1 commands    --root data/tier1 --splice-from data/tier1/commonvoice_train.jsonl   # Kokoro
 python train/repunctuate.py       --root data/tier1          # model casing + punctuation on raw transcripts
 python -m yappy.tier1 mix         --root data/tier1 --commercial-only
 python train/finetune_parakeet.py --data data/tier1 --preset yappy-0.1-beta
@@ -131,7 +132,7 @@ Then export on the Mac with `train/export_coreml.sh` and `train/compact_encoder.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: keep it private and small, add tests, and only
-train released models on CC0 / CC BY 4.0 data.
+train released models on CC0 / CC BY 4.0 speech (plus Apache-2.0 synthetic speech).
 
 ## Licence and acknowledgements
 
@@ -143,6 +144,7 @@ train released models on CC0 / CC BY 4.0 data.
   - VoxPopuli (CC0)
   - LibriSpeech and LibriSpeech-PC (CC BY 4.0)
   - the AMI Meeting Corpus (CC BY 4.0)
+  - command clips synthesized with Kokoro-82M by hexgrad (Apache-2.0)
 - **Evaluation data:**
   - EdAcc (CC BY-SA 4.0)
   - LibriSpeech (CC BY 4.0)

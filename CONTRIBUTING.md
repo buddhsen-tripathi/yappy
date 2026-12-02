@@ -32,8 +32,9 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
   text. Say what a change costs in memory or latency if it could cost either.
 - **No new dependencies** in the app. In the lab, add one only when it is used, and remove it when it
   isn't.
-- **Data licences matter.** Anything that trains a released model must be CC0 1.0 or CC BY 4.0
-  (`python -m yappy.tier1 mix --commercial-only` enforces this). Evaluation-only data may use other
+- **Data licences matter.** Anything that trains a released model must be CC0 1.0 or CC BY 4.0 speech,
+  or synthetic speech from an Apache-2.0 TTS model (Kokoro-82M); `python -m yappy.tier1 mix
+  --commercial-only` enforces this. Evaluation-only data may use other
   licences, but must never reach a training manifest. EdAcc is evaluation-only, and the builders
   refuse it.
 - **One heavy job at a time** on a 16 GB Mac: `yappy-bench` loads one model per subprocess, and the

@@ -20,7 +20,7 @@ non-commercial data and are **not** released under this card.
 `yappy-0.1-beta` is a fine-tune of **NVIDIA Parakeet TDT 0.6B v3**
 (<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3>), © NVIDIA Corporation, licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes from the original: further training
-on the CC0 / CC BY 4.0 English data listed below, and conversion to CoreML with weight compression
+on the English data listed below, and conversion to CoreML with weight compression
 (4-bit palettes on most encoder feed-forward layers, int8 elsewhere). NVIDIA does not endorse this
 model.
 
@@ -40,27 +40,32 @@ below, and a link to the CC BY 4.0 licence, and say what you changed.
 
 ## Training data
 
-Only sources whose audio **and** transcripts are CC0 1.0 or CC BY 4.0 are used. The data builder
-enforces this (`python -m yappy.tier1 mix --commercial-only`), and every build records each source's
-licence in `mix_report.json`.
+Only speech whose audio **and** transcripts are CC0 1.0 or CC BY 4.0 is used, plus synthetic command
+clips from an Apache-2.0 TTS model. The data builder enforces this
+(`python -m yappy.tier1 mix --commercial-only`), and every build records each source's licence, and
+speakers and hours per source and accent label, in `mix_report.json`.
 
 | source | licence | used for | notes |
 |---|---|---|---|
-| [Common Voice English](https://commonvoice.mozilla.org/) (Mozilla) | CC0 1.0 | accented train / dev / eval; native replay | accent-filtered (Nigerian, Spanish, Arabic, Eastern European); speakers split by hash |
+| [Common Voice English](https://commonvoice.mozilla.org/) (Mozilla) | CC0 1.0 | accented train / dev / eval; native replay | accent-filtered (Nigerian and West African, Spanish, Arabic, Eastern European); speakers split by hash |
 | [VoxPopuli](https://github.com/facebookresearch/voxpopuli) `en_accented` (Meta) | CC0 1.0 | Spanish / Eastern European / other L2 | split by speaker 60 / 20 / 20 |
 | [LibriSpeech](https://www.openslr.org/12) + [LibriSpeech-PC](https://www.openslr.org/145) | CC BY 4.0 | clean native replay (~18% of the mix) | punctuated, cased transcripts |
 | [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/), `ihm` (University of Edinburgh) | CC BY 4.0 | conversational train; `dev_conversational`; held-out `eval_ami` | official train / dev / test meetings; fillers removed from targets; casing and punctuation restored from the base model |
+| Command clips synthesized with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (hexgrad) | Apache-2.0 | "Yappy, …" requests, trailing commands, hard negatives; command dev | 37 voices (US, UK, Indian, Spanish, Brazilian, Italian) reading English; random gain, noise and band limiting; also spliced after real CC0 / CC BY accented speech; train and dev voice-disjoint |
 
 **Not used for training** (the commercial-only build refuses them): AfriSpeech-200 (CC BY-NC-SA 4.0),
-L2-ARCTIC (CC BY-NC 4.0), the Speech Accent Archive (CC BY-NC-SA 2.0), and command clips made with
-macOS system voices (Apple licence: personal, non-commercial use). **EdAcc** (CC BY-SA 4.0) is
+L2-ARCTIC (CC BY-NC 4.0), the Speech Accent Archive (CC BY-NC-SA 2.0), command clips made with
+macOS system voices (Apple licence: personal, non-commercial use), and Kokoro commands spliced onto any
+of that speech. **EdAcc** (CC BY-SA 4.0) is
 evaluation only, and the builders refuse any EdAcc row in a training manifest.
 
 Consequences worth knowing:
 
-- Without AfriSpeech-200, Nigerian training data comes from Common Voice only and is thin.
-- Without the TTS command clips, commands are learned only through decoding-time phrase boosting in
-  the app, not in the weights. A CC0 / CC BY command set is planned.
+- Without AfriSpeech-200, Nigerian and West African training data comes from Common Voice only and is
+  thin. `mix_report.json` lists its speakers and hours per accent label.
+- The command clips are synthetic. Kokoro's non-English voices read English phonemes, so they add
+  timbre and prosody rather than a full accent; real accents reach the commands only through the
+  spliced clips. Kokoro's own model card says it was trained on permissive and synthetic audio.
 
 Splits are speaker-disjoint across train, dev and eval, no 4+ word sentence appears in both training
 and held-out data, and the build fails if any check is violated.

@@ -142,9 +142,9 @@ speech as references.
 
 - **Licences decide what trains a release.**
   - `sources.LICENSES` records the licence of every source.
-  - `python -m yappy.tier1 mix --commercial-only` keeps only CC0 1.0 and CC BY 4.0 rows, in train, dev
-    and eval alike. It refuses AfriSpeech-200, L2-ARCTIC, the Speech Accent Archive and the macOS-TTS
-    command clips.
+  - `python -m yappy.tier1 mix --commercial-only` keeps only CC0 1.0 / CC BY 4.0 speech and Apache-2.0
+    synthetic speech, in train, dev and eval alike. It refuses AfriSpeech-200, L2-ARCTIC, the Speech
+    Accent Archive and the macOS-TTS command clips, and keeps the Kokoro-82M command clips.
   - Each source's licence and refused row count go into `mix_report.json`.
 - **Training mix for `yappy-0.1-beta`** (`yappy.tier1`, runbook in `train/README.md`):
   - Accent-filtered Common Voice (CC0) and VoxPopuli `en_accented` (CC0) for the accent groups.

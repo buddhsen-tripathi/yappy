@@ -1,25 +1,41 @@
-"""Synthetic command clips for Tier-1 training (macOS only: uses ``say``).
+"""Synthetic command clips for training, from one of two TTS engines.
 
 The point: put "Yappy" and the command phrases into the acoustic model, said
 at the start of a request or after a pause at the end of dictation, plus hard
 negatives ("happy", "yeah, pick it up", "press enter" mid-sentence) so the
 model doesn't start hearing "Yappy" everywhere.
 
-Disjoint from the eval set (``yappy.data.commands_synth``):
-  * voices: none of the 11 eval voices is used (checked at build time)
-  * text: eval sentences and their arguments are excluded from the templates
+Engines (``--engine``):
+  kokoro  Kokoro-82M (``hexgrad/Kokoro-82M``, Apache-2.0). Runs anywhere (CPU is fine, so the GPU
+          box can build everything), and its clips are commercial-clean: ``mix --commercial-only``
+          accepts them. US, UK, Indian, Spanish, Brazilian and Italian voices, all reading English
+          phonemes. The release (``yappy-0.1-beta``) uses this. Needs ``uv sync --extra tts``.
+  say     macOS system voices. Mac only, and Apple's licence allows personal, non-commercial use only,
+          so ``--commercial-only`` refuses these clips. Lab runs only.
 
-Two kinds of clip:
-  * tts      the whole utterance from one ``say`` voice, at a random rate
+Disjoint from the eval set (``yappy.data.commands_synth``, macOS voices):
+  * voices: no eval voice is used (Kokoro's are a different engine; ``say`` voices are checked)
+  * text: eval sentences and their arguments are excluded from the templates
+Train and dev are voice-disjoint too: ``mix.split_commands`` holds out whole voices, per accent.
+
+Two kinds of clip, from either engine:
+  * tts      the whole utterance in one voice, at a random speed
   * splice   a real accented training clip + 250-700 ms of silence + a TTS
              trailing command. Real accent, real pause; only the command is TTS.
-             Requires the real-speech manifests (``--splice-from``).
+             Needs the real-speech manifests (``--splice-from``). With Kokoro, only
+             CC0 / CC BY 4.0 speech is spliced, so the clip stays commercial-clean.
+Both get the same realism: random gain, light noise, sometimes a phone-like band limit.
+
+Outputs (per engine):
+  say     commands_train.jsonl, commands_bank.jsonl, commands_splice.jsonl, audio/commands/
+  kokoro  commands_kokoro.jsonl, commands_kokoro_bank.jsonl, commands_kokoro_splice.jsonl,
+          audio/commands_kokoro/
 
 Targets follow Parakeet's own style (case and punctuation), e.g.
 "Yappy, search the invoice from March." / "See you tomorrow. Press enter."
 
-There is no Arabic training voice on macOS except Majed, who is an eval voice.
-Arabic only appears here through splices of real Arabic-accented speech.
+Arabic, Nigerian and Eastern European accents come from splices of real speech: neither engine
+has a training voice for them (macOS's one Arabic voice, Majed, is an eval voice).
 """
 
 from __future__ import annotations
@@ -29,11 +45,13 @@ import random
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from yappy.tier1 import manifest as M
+from yappy.tier1.sources import commercial_ok
 
 # Eval voices live in yappy.data.commands_synth.VOICES; these are all different voices.
 TRAIN_VOICES = {
@@ -44,6 +62,24 @@ TRAIN_VOICES = {
     "native": [f"{n} (English ({c}))" for n in ("Eddy", "Flo", "Reed", "Rocko", "Sandy", "Shelley")
                for c in ("US", "UK")] + ["Karen", "Moira", "Tessa", "Albert", "Fred", "Kathy", "Ralph"],
 }
+
+# Kokoro-82M v1.0 voices (VOICES.md), by accent. Every voice reads English phonemes (misaki's US or UK
+# G2P), so the non-English voices give English with that voice's timbre and prosody, not a full
+# accent. Left out: the "santa" character voices, ff_siwis (trained on CC BY data, which would add an
+# attribution chain), and the Japanese and Chinese voices (they handle English phonemes poorly).
+KOKORO_VOICES = {
+    "us": ["af_heart", "af_alloy", "af_aoede", "af_bella", "af_jessica", "af_kore", "af_nicole", "af_nova",
+           "af_river", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam",
+           "am_michael", "am_onyx", "am_puck"],
+    "uk": ["bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis"],
+    "indian": ["hf_alpha", "hf_beta", "hm_omega", "hm_psi"],
+    "spanish": ["ef_dora", "em_alex"],
+    "brazilian": ["pf_dora", "pm_alex"],
+    "italian": ["if_sara", "im_nicola"],
+}
+KOKORO_REPO = "hexgrad/Kokoro-82M"
+KOKORO_SR = 24000
+
 
 # Arguments; the eval set's ("this", "the contract from Lagos", "what did Maria say about the deadline",
 # "make it more formal", "translate this to Spanish") are not used.
@@ -105,85 +141,181 @@ def templates() -> list[tuple[str, str]]:
     return out
 
 
-def _say(text: str, voice: str, rate: int, path: Path) -> np.ndarray:
-    spoken = text.replace("|", f"[[slnc {random.randint(250, 600)}]]")
-    subprocess.run(["say", "-v", voice, "-r", str(rate), "--data-format=LEI16@16000", "-o", str(path), spoken],
-                   check=True, capture_output=True)
-    audio, sr = M.decode(path)
-    return M.to_16k(audio, sr)
+# ----------------------------------------------------------------------------
+# Engines
+# ----------------------------------------------------------------------------
 
 
-def _check_voices() -> None:
-    from yappy.data.commands_synth import VOICES as EVAL
+@dataclass(frozen=True)
+class Engine:
+    name: str
+    source: str          # TTS clips (also the manifest's licence key in sources.LICENSES)
+    splice_source: str   # real speech + a TTS command
+    manifest: str        # <root>/<manifest>.jsonl: the TTS clips
+    bank: str            # <root>/<bank>.jsonl: every trailing command in every voice
+    audio: str           # audio folder under <root>
+    prefix: str          # voice ids are "<prefix>:<voice>"
 
-    have = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
-    for voices in TRAIN_VOICES.values():
-        for v in voices:
-            assert v.split(" (")[0] not in EVAL.values(), f"{v} is an eval voice"
-            assert v.split(" (")[0] in have, f"voice {v} is not installed (System Settings > Accessibility > Spoken Content)"
+
+ENGINES = {
+    "say": Engine("say", "commands_tts", "commands_splice", "commands_train", "commands_bank",
+                  "audio/commands", "tts"),
+    "kokoro": Engine("kokoro", "commands_kokoro", "commands_kokoro_splice", "commands_kokoro",
+                     "commands_kokoro_bank", "audio/commands_kokoro", "kokoro"),
+}
+
+
+class SayVoices:
+    """macOS ``say``. Speed is in words per minute."""
+
+    voices = TRAIN_VOICES
+    variants = (160, 190, 220)  # bank rates
+
+    def check(self) -> None:
+        from yappy.data.commands_synth import VOICES as EVAL
+
+        have = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
+        for voices in TRAIN_VOICES.values():
+            for v in voices:
+                assert v.split(" (")[0] not in EVAL.values(), f"{v} is an eval voice"
+                assert v.split(" (")[0] in have, \
+                    f"voice {v} is not installed (System Settings > Accessibility > Spoken Content)"
+
+    def random_variant(self, rng: random.Random) -> int:
+        return rng.randint(150, 230)
+
+    def __call__(self, spoken: str, voice: str, rate: int, rng: random.Random) -> np.ndarray:
+        text = re.sub(r"\s*\|\s*", lambda _: f" [[slnc {rng.randint(250, 600)}]] ", spoken)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.wav"
+            subprocess.run(["say", "-v", voice, "-r", str(rate), "--data-format=LEI16@16000", "-o", str(path), text],
+                           check=True, capture_output=True)
+            audio, sr = M.decode(path)
+        return M.to_16k(audio, sr)
+
+
+class KokoroVoices:
+    """Kokoro-82M. Speed is a multiplier; a pause ("|") is real silence between separately spoken parts."""
+
+    voices = KOKORO_VOICES
+    variants = (0.85, 1.0, 1.15)  # bank speeds
+
+    def __init__(self, device: str | None = None):
+        self.device = device
+        self._model = None
+        self._pipelines: dict[str, object] = {}
+
+    def check(self) -> None:
+        try:
+            import kokoro  # noqa: F401
+        except ImportError as e:
+            raise SystemExit("Kokoro is not installed: `uv sync --extra tts` (or `pip install kokoro`)") from e
+
+    def random_variant(self, rng: random.Random) -> float:
+        return round(rng.uniform(0.85, 1.2), 2)
+
+    @staticmethod
+    def g2p(voice: str) -> str:
+        """misaki lang code: UK English phonemes for UK and Indian voices, US English for the rest."""
+        return "b" if voice[0] in "bh" else "a"
+
+    def _pipeline(self, lang: str):
+        from kokoro import KModel, KPipeline
+
+        if self._model is None:
+            self._model = KModel(repo_id=KOKORO_REPO).eval()
+            if self.device:
+                self._model = self._model.to(self.device)
+        if lang not in self._pipelines:
+            self._pipelines[lang] = KPipeline(lang_code=lang, repo_id=KOKORO_REPO, model=self._model)
+        return self._pipelines[lang]
+
+    def speak(self, text: str, voice: str, speed: float) -> np.ndarray:
+        chunks = []
+        for r in self._pipeline(self.g2p(voice))(text, voice=voice, speed=speed):
+            a = r.audio if hasattr(r, "audio") else r[2]
+            if a is not None:
+                chunks.append(np.asarray(a.detach().cpu() if hasattr(a, "detach") else a, np.float32).reshape(-1))
+        if not chunks:
+            raise RuntimeError(f"Kokoro produced no audio for {text!r} ({voice})")
+        return M.to_16k(np.concatenate(chunks), KOKORO_SR)
+
+    def __call__(self, spoken: str, voice: str, speed: float, rng: random.Random) -> np.ndarray:
+        out = []
+        for i, part in enumerate(p.strip() for p in spoken.split("|") if p.strip()):
+            if i:
+                out.append(np.zeros(int(rng.uniform(0.25, 0.6) * M.SAMPLE_RATE), np.float32))
+            out.append(self.speak(part, voice, speed))
+        return np.concatenate(out)
+
+
+def voices_for(engine: str):
+    return {"say": SayVoices, "kokoro": KokoroVoices}[engine]()
+
+
+# ----------------------------------------------------------------------------
+# Building
+# ----------------------------------------------------------------------------
 
 
 def build(root: Path, n_tts: int = 2500, n_splice: int = 1000, splice_from: list[Path] | None = None,
-          seed: int = 0) -> list[dict]:
-    """Render ``n_tts`` TTS clips and ``n_splice`` spliced clips into ``<root>/commands_train.jsonl``."""
+          seed: int = 0, engine: str = "kokoro", synth=None) -> list[dict]:
+    """Render ``n_tts`` TTS clips (``<engine manifest>.jsonl``), the trailing-command bank, and, with
+    ``splice_from``, ``n_splice`` spliced clips. ``synth`` replaces the engine's voices (tests)."""
     from yappy.data.commands_synth import CASES
 
-    _check_voices()
+    eng, synth = ENGINES[engine], synth or voices_for(engine)
+    synth.check()
+    root = Path(root)
     rng = random.Random(seed)
-    random.seed(seed)
     eval_texts = {M.norm_key(c["say"].replace("|", " ")) for c in CASES}
     tpl = [t for t in templates() if M.norm_key(t[0].replace("|", " ")) not in eval_texts]
-    voices = [(g, v) for g, vs in TRAIN_VOICES.items() for v in vs]
-    adir = root / "audio" / "commands"
-    adir.mkdir(parents=True, exist_ok=True)
+    voices = [(acc, v) for acc, vs in synth.voices.items() for v in vs]
     rows = []
-    with tempfile.TemporaryDirectory() as tmp:
-        tmpf = Path(tmp) / "x.wav"
-        for i in range(n_tts):
-            spoken, target = tpl[i % len(tpl)] if i < len(tpl) else rng.choice(tpl)
-            group, voice = rng.choice(voices)
-            rel = Path("audio/commands") / f"tts_{i:05d}.flac"
-            if not (root / rel).exists():
-                audio = _say(spoken, voice, rng.randint(150, 230), tmpf)
-                audio = np.concatenate([np.zeros(rng.randint(800, 4800), np.float32), audio,
-                                        np.zeros(rng.randint(800, 4800), np.float32)])
-                M.write_flac(_degrade(audio, rng), root / rel)
-            d = M.convert(root / rel, root / rel)
-            rows.append(M.row(rel, target, d, f"tts:{voice}", "commands_tts", "commands", accent=group))
+    for i in range(n_tts):
+        spoken, target = tpl[i % len(tpl)] if i < len(tpl) else rng.choice(tpl)
+        accent, voice = rng.choice(voices)
+        crng = random.Random(seed * 1_000_003 + i)  # per clip, so a resumed build labels cached clips right
+        rel = Path(eng.audio) / f"tts_{i:05d}.flac"
+        if not (root / rel).exists():
+            audio = synth(spoken, voice, synth.random_variant(crng), crng)
+            audio = np.concatenate([np.zeros(crng.randint(800, 4800), np.float32), audio,
+                                    np.zeros(crng.randint(800, 4800), np.float32)])
+            M.write_flac(_degrade(audio, crng), root / rel)
+        d = M.convert(root / rel, root / rel)
+        rows.append(M.row(rel, target, d, f"{eng.prefix}:{voice}", eng.source, "commands", accent=accent))
 
-    M.write_jsonl(root / "commands_train.jsonl", rows)
-    print(f"  commands: {M.summary(rows)}", flush=True)
-    render_bank(root)
+    M.write_jsonl(root / f"{eng.manifest}.jsonl", rows)
+    print(f"  commands ({engine}): {M.summary(rows)}", flush=True)
+    render_bank(root, engine, synth)
     if n_splice and splice_from:
-        rows += splice(root, n_splice, splice_from, seed)
+        rows += splice(root, n_splice, splice_from, seed, engine=engine)
     return rows
 
 
-BANK_RATES = (160, 190, 220)
+def render_bank(root: Path, engine: str = "kokoro", synth=None) -> list[dict]:
+    """Every trailing command in every training voice at a few speeds (~600 short clips).
 
-
-def render_bank(root: Path, rates=BANK_RATES) -> list[dict]:
-    """Mac only (needs ``say``): every trailing command in every training voice at a few rates.
-
-    ``commands_bank.jsonl`` + ``audio/commands/bank/`` are copied to the GPU box, where
-    ``splice`` attaches them to real accented speech without needing ``say`` (~615 short clips).
+    ``splice`` attaches them to real accented speech. The ``say`` bank has to be rendered on a Mac
+    and copied to the GPU box; Kokoro renders anywhere.
     """
-    _check_voices()
+    eng, synth = ENGINES[engine], synth or voices_for(engine)
+    synth.check()
+    root = Path(root)
     rows = []
-    with tempfile.TemporaryDirectory() as tmp:
-        tmpf = Path(tmp) / "x.wav"
-        for spoken, target in TRAILING:
-            for group, vs in TRAIN_VOICES.items():
-                for v in vs:
-                    for rate in rates:
-                        slug = re.sub(r"[^a-z0-9]+", "_", f"{spoken}_{v}_{rate}".lower()).strip("_")
-                        rel = Path("audio/commands/bank") / f"{slug}.flac"
-                        if not (root / rel).exists():
-                            M.write_flac(_say(spoken, v, rate, tmpf), root / rel)
-                        rows.append({"audio_filepath": str(rel), "spoken": spoken, "target": target,
-                                     "voice": v, "group": group, "rate": rate})
-    M.write_jsonl(root / "commands_bank.jsonl", rows)
-    print(f"  command bank: {len(rows)} clips", flush=True)
+    for spoken, target in TRAILING:
+        for accent, vs in synth.voices.items():
+            for v in vs:
+                for variant in synth.variants:
+                    slug = re.sub(r"[^a-z0-9]+", "_", f"{spoken}_{v}_{variant}".lower()).strip("_")
+                    rel = Path(eng.audio) / "bank" / f"{slug}.flac"
+                    if not (root / rel).exists():
+                        crng = random.Random(slug)
+                        M.write_flac(synth(spoken, v, variant, crng), root / rel)
+                    rows.append({"audio_filepath": str(rel), "spoken": spoken, "target": target, "engine": engine,
+                                 "voice": v, "group": accent, "rate": variant})
+    M.write_jsonl(root / f"{eng.bank}.jsonl", rows)
+    print(f"  command bank ({engine}): {len(rows)} clips", flush=True)
     return rows
 
 
@@ -201,35 +333,43 @@ def _splice_one(job) -> float | None:
     return M.convert(Path(dst), Path(dst), max_sec=30.0)
 
 
-def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, workers: int = 8) -> list[dict]:
-    """Real accented training speech + a trailing command from the bank -> ``commands_splice.jsonl``.
+SPLICE_GROUPS = {"nigerian", "spanish", "arabic", "eastern_european"}
 
-    Runs anywhere (no ``say``): needs ``commands_bank.jsonl`` from ``render_bank``. The real
-    speaker's id is kept (their clips are train-only already, so speaker-disjointness holds) and
-    ``cmd_voice`` records the bank voice, so ``mix`` can keep dev-held TTS voices out of train.
+
+def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, workers: int = 8,
+           engine: str = "kokoro", commercial_only: bool | None = None) -> list[dict]:
+    """Real accented training speech + a trailing command from the bank -> ``<splice source>.jsonl``.
+
+    Needs the engine's bank from ``render_bank``. The real speaker's id is kept (their clips are
+    train-only already, so speaker-disjointness holds) and ``cmd_voice`` records the bank voice, so
+    ``mix`` can keep dev-held voices out of train. ``commercial_only`` (default: on for Kokoro)
+    splices only CC0 / CC BY 4.0 speech, so the result stays commercial-clean.
     """
+    eng = ENGINES[engine]
+    commercial_only = engine == "kokoro" if commercial_only is None else commercial_only
     root = Path(root)
-    bank = M.read_jsonl(root / "commands_bank.jsonl")
+    bank = M.read_jsonl(root / f"{eng.bank}.jsonl")
     pool = [(r, Path(m)) for m in splice_from for r in M.read_jsonl(Path(m))
-            if r["group"] in {"nigerian", "spanish", "arabic", "eastern_european"} and r["duration"] <= 12]
+            if r["group"] in SPLICE_GROUPS and r["duration"] <= 12 and (not commercial_only or commercial_ok(r))]
     if not pool:
-        raise ValueError(f"no accented training rows to splice from in {splice_from}")
+        raise ValueError(f"no {'commercial-clean ' if commercial_only else ''}accented training rows to splice "
+                         f"from in {splice_from}")
     rng = random.Random(seed + 1)
     jobs, metas = [], []
     for i in range(n_splice):
         r, m = rng.choice(pool)
         b = rng.choice(bank)
-        rel = Path("audio/commands") / f"splice_{i:05d}.flac"
+        rel = Path(eng.audio) / f"splice_{i:05d}.flac"
         jobs.append((str(M.resolve(r, m)), str(root / b["audio_filepath"]), str(root / rel),
                      rng.uniform(0.25, 0.7), seed * 1_000_003 + i))
         text = r["text"].rstrip()
         text = text if text[-1:] in ".?!" else text + "."
-        metas.append((rel, f"{text} {b['target']}", r, f"tts:{b['voice']}"))
+        metas.append((rel, f"{text} {b['target']}", r, f"{eng.prefix}:{b['voice']}"))
     durs = M.parallel_map(_splice_one, jobs, workers, "splice")
-    rows = [M.row(rel, text, d, r["speaker"], "commands_splice", "commands", accent=r["group"], cmd_voice=cv)
+    rows = [M.row(rel, text, d, r["speaker"], eng.splice_source, "commands", accent=r["group"], cmd_voice=cv)
             for (rel, text, r, cv), d in zip(metas, durs) if d]
-    M.write_jsonl(root / "commands_splice.jsonl", rows)
-    print(f"  spliced commands: {M.summary(rows)}", flush=True)
+    M.write_jsonl(root / f"{eng.splice_source}.jsonl", rows)
+    print(f"  spliced commands ({engine}): {M.summary(rows)}", flush=True)
     return rows
 
 

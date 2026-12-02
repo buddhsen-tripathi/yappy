@@ -8,8 +8,8 @@ Eastern European) without losing clean-English or conversational accuracy.
 supported for lab experiments, but a model trained on them can't be released under CC BY 4.0
 (see [docs/MODEL_CARD.md](../docs/MODEL_CARD.md)).
 
-**Nothing here trains on the Mac.** The Mac builds the synthetic command clips (`say`), exports CoreML
-and re-runs the bake-off. Everything else runs on the GPU box.
+**Nothing here trains on the Mac.** The Mac exports CoreML and re-runs the bake-off. Everything else,
+including the Kokoro command clips, runs on the GPU box.
 
 ## 0. Access you need
 
@@ -22,7 +22,8 @@ and re-runs the bake-off. Everything else runs on the GPU box.
 | AfriSpeech-200 | CC BY-NC-SA 4.0 (lab only) | accept terms at huggingface.co/datasets/intronhealth/afrispeech-200, `hf auth login` | Nigerian train / dev / **eval** |
 | L2-ARCTIC | CC BY-NC 4.0 (lab only) | full corpus on Kaggle now: `kaggle datasets download omzack/l2arctic-speech-corpus --unzip` (or TAMU) | Arabic / Spanish train, Arabic eval (1 speaker) |
 | Speech Accent Archive | CC BY-NC-SA 2.0 (lab only) | Kaggle `rtatman/speech-accent-archive` | Arabic / Nigerian eval only |
-| command clips | macOS voices: personal, non-commercial (lab only) | `python -m yappy.tier1 commands` on a Mac | command train / dev |
+| command clips, Kokoro-82M | Apache-2.0 | `uv sync --extra tts` (or `pip install kokoro`); renders anywhere | command train / dev (the release) |
+| command clips, macOS voices | personal, non-commercial (lab only) | `python -m yappy.tier1 commands --engine say` on a Mac | command train / dev |
 | EdAcc | CC BY-SA 4.0 | — | **never**: bake-off eval only. The builders refuse it. |
 
 Every source is optional: `mix` builds from what exists and lists what's missing and which groups are thin
@@ -40,10 +41,15 @@ in `mix_report.json` (`--strict` makes an empty target group an error).
   labels may add a little.
 
 **Licences.** `yappy.tier1.sources.LICENSES` is the table above in code. `mix --commercial-only`
-drops every row that isn't CC0 1.0 / CC BY 4.0 (spliced command clips count the TTS voice and the
-spliced speech), and `mix_report.json` records each source's licence and how many rows were refused.
-Without the command clips the release has no command training data. Commands then rely on decoding-time
-phrase boosting until a CC0 / CC BY command set exists.
+keeps CC0 1.0 / CC BY 4.0 speech and Apache-2.0 synthetic speech (Kokoro-82M) and drops every other row.
+Spliced command clips count both the TTS voice and the spliced speech, so a Kokoro command spliced onto
+AfriSpeech audio is refused. `mix_report.json` records each source's licence and how many rows were
+refused, plus speakers and hours per source and per accent label in every group.
+
+**Nigerian / West African.** Without AfriSpeech, this group comes from Common Voice only. The matcher
+takes Nigerian, Yoruba, Igbo, Hausa, pidgin, Ghanaian (Akan, Twi), Sierra Leonean, Liberian, Gambian and
+"West African" accent labels; each row keeps the label it matched (`accent`), and the report's
+`groups.nigerian.by_accent` shows how many speakers and hours each one contributed.
 
 ## 1. Data (GPU box, ~150 GB disk)
 
@@ -60,22 +66,30 @@ python -m yappy.tier1 ami            --root $R [--train-hours 60]
 python train/repunctuate.py --root $R   # AMI / VoxPopuli / L2-ARCTIC / AfriSpeech: base-model casing + punctuation
 ```
 
-For `yappy-0.1-beta`, skip AfriSpeech, L2-ARCTIC, the Speech Accent Archive and the command clips (the
-mix would refuse them anyway).
+For `yappy-0.1-beta`, skip AfriSpeech, L2-ARCTIC, the Speech Accent Archive and the macOS command clips
+(the mix would refuse them anyway).
 
-Commands, on the Mac (macOS voices, ~20 min CPU). For the spliced clips, copy the accented train
-manifests and their audio back first, or skip `--splice-from` for TTS-only:
+Commands, Kokoro-82M (on the box; ~2,500 TTS clips + a ~555-clip bank + splices). 37 voices: US, UK,
+Indian, Spanish, Brazilian and Italian, all reading English. Spliced clips use only CC0 / CC BY speech
+(Common Voice, VoxPopuli), so they stay commercial-clean:
 
 ```bash
-uv run python -m yappy.tier1 commands --root data/tier1 --n-tts 2500 \
+python -m yappy.tier1 commands --root $R --n-tts 2500 --n-splice 3000 --device cuda \
+    --splice-from $R/commonvoice_train.jsonl $R/voxpopuli_train.jsonl
+```
+
+Lab only, macOS voices (on a Mac, ~20 min CPU; copy the accented train manifests and audio back first for
+splices, then `rsync -a data/tier1/audio/commands data/tier1/commands_train.jsonl gpu:~/yappy/data/tier1/`):
+
+```bash
+uv run python -m yappy.tier1 commands --engine say --root data/tier1 --n-tts 2500 \
     --splice-from data/tier1/afrispeech_train.jsonl data/tier1/l2arctic_train.jsonl data/tier1/commonvoice_train.jsonl
-rsync -a data/tier1/audio/commands data/tier1/commands_train.jsonl gpu:~/yappy/data/tier1/
 ```
 
 Then the mix (fails on any EdAcc row, speaker overlap or shared sentence):
 
 ```bash
-python -m yappy.tier1 mix --root $R --commercial-only   # the release: CC0 / CC BY 4.0 only
+python -m yappy.tier1 mix --root $R --commercial-only   # the release: CC0 / CC BY 4.0 + Kokoro (Apache-2.0)
 python -m yappy.tier1 mix --root $R                     # lab: every source
 # defaults: NG 120 h, ES 60, AR 40, EE 60, other L2 15, conversational 40, replay 18%
 cat $R/mix_report.json                                  # hours, licences, refused rows, leak checks
@@ -87,7 +101,8 @@ Splits:
 - **L2-ARCTIC.** Also prompt-disjoint, because every speaker reads the same sentences. Held out:
   YBAA (Arabic) and NJS (Spanish); change with `--eval-speakers`.
 - **Dev:** `dev.jsonl` plus `dev_{nigerian,spanish,arabic,eastern_european,native,conversational,commands}.jsonl`.
-  Commands dev uses TTS voices held out of training; conversational dev is AMI's dev meetings.
+  Commands dev uses whole TTS voices held out of training (per accent family of 3+ voices: US, UK,
+  Indian for Kokoro); conversational dev is AMI's dev meetings.
 - **Expanded held-out eval:** `eval_{nigerian,arabic,spanish,eastern_european}.jsonl`, plus
   `eval_ami.jsonl` (AMI test meetings).
   - Nigerian: AfriSpeech NG test, CV and SAA.

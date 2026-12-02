@@ -7,7 +7,7 @@ import pytest
 
 from yappy.tier1 import manifest as M
 from yappy.tier1 import mix
-from yappy.tier1.sources import cv_group
+from yappy.tier1.sources import cv_accent, cv_group
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 
@@ -68,9 +68,46 @@ def test_decontaminate_drops_shared_speakers_and_sentences():
     ("Russian accent", "eastern_european"), ("United States English", "native"), ("England English", "native"),
     ("India and South Asia (India, Pakistan, Sri Lanka)", None), ("", None),
     ("Spanish, Russian", None),  # ambiguous
+    # Nigerian and wider West African labels
+    ("nigeria", "nigerian"), ("Igbo", "nigerian"), ("Ibo", "nigerian"), ("Hausa", "nigerian"),
+    ("West African", "nigerian"), ("Ghanaian English", "nigerian"), ("Akan (Twi)", "nigerian"),
+    ("Nigerian Pidgin", "nigerian"), ("Sierra Leonean", "nigerian"),
+    ("South African", None), ("Kenyan English", None), ("Macedonian", "eastern_european"),
+    ("Ghanaian, Spanish", None),  # ambiguous
 ])
 def test_cv_group(label, group):
     assert cv_group(label) == group
+
+
+@pytest.mark.parametrize("label,accent", [
+    ("Nigerian English", "nigerian"), ("Yoruba accent", "yoruba"), ("Igbo", "igbo"), ("Ibo", "igbo"),
+    ("Hausa", "hausa"), ("Ghanaian English", "ghanaian"), ("Twi", "ghanaian"), ("West African", "west african"),
+    ("Nigerian English|Yoruba", "nigerian"), ("Polish", None),
+])
+def test_cv_accent_labels(label, accent):
+    assert cv_accent(label) == accent
+
+
+def test_commonvoice_records_west_african_labels(tmp_path):
+    from yappy.tier1.sources import build_commonvoice
+
+    cv = tmp_path / "cv"
+    (cv / "clips").mkdir(parents=True)
+    tone = 0.2 * np.sin(2 * np.pi * 200 * np.linspace(0, 2, 32000, dtype=np.float32))
+    labels = ["Nigerian English", "Ghanaian English", "West African", "Yoruba", "Kenyan English", "Polish"]
+    lines = ["client_id\tpath\tsentence\taccents"]
+    for s, label in enumerate(labels):
+        for i in range(3):
+            M.write_flac(tone, cv / "clips" / f"s{s}_{i}.flac")
+            lines.append(f"spk{s}\ts{s}_{i}.flac\tSpeaker {s} reads sentence number {i}.\t{label}")
+    (cv / "validated.tsv").write_text("\n".join(lines) + "\n")
+    out = build_commonvoice(tmp_path / "root", cv, workers=1)
+    rows = [r for rs in out.values() for r in rs]
+    west = [r for r in rows if r["group"] == "nigerian"]
+    assert {r["accent"] for r in west} == {"nigerian", "ghanaian", "west african", "yoruba"}
+    assert len({r["speaker"] for r in west}) == 4
+    assert not any(r["group"] == "nigerian" for r in rows if "Kenyan" in r["text"])
+    assert all("accent" not in r for r in rows if r["group"] != "nigerian")
 
 
 # -- mix ----------------------------------------------------------------------
@@ -275,7 +312,7 @@ def test_splice_from_bank_without_say(tmp_path):
     src = tmp_path / "afrispeech_train.jsonl"
     M.write_jsonl(src, [M.row("audio/ng/a.flac", "I went to the market today", 3.0, "afrispeech:x",
                               "afrispeech", "nigerian")])
-    rows = commands.splice(tmp_path, 3, [src], workers=1)
+    rows = commands.splice(tmp_path, 3, [src], workers=1, engine="say")
     assert len(rows) == 3 and all(r["text"] == "I went to the market today. Press enter." for r in rows)
     assert all(r["speaker"] == "afrispeech:x" and r["cmd_voice"] == "tts:Flo (English (US))" for r in rows)
     assert all(4.0 < r["duration"] < 6.0 for r in rows)
@@ -530,7 +567,7 @@ def test_commercial_only_refuses_non_commercial_sources_everywhere(tmp_path):
     assert rep["licenses"]["saa"]["refused_rows"] == 1
     assert rep["licenses"]["commands_tts"]["refused_rows"] == 200
     assert rep["licenses"]["commonvoice"]["refused_rows"] == 0
-    assert "CC0 / CC BY 4.0 only (--commercial-only)" in rep["checks"]
+    assert "CC0 / CC BY 4.0 / Apache-2.0 only (--commercial-only)" in rep["checks"]
     refused = next(w for w in rep["warnings"] if w.startswith("--commercial-only refused"))
     assert all(s in refused for s in ("afrispeech", "saa", "commands_tts", "commands_splice"))
     assert any("not commercial-clean" in w for w in rep["warnings"])
@@ -581,3 +618,149 @@ def test_conversational_validation_group(tmp_path):
                                                                   "dev_conversational.jsonl"]
     out = group_wers({"val_wer": 0.2, "dev_conversational_val_wer/dataloader_idx_3": 0.15})
     assert out == {"val_wer": 0.2, "conversational": 0.15}
+
+
+# -- Kokoro command clips (Apache-2.0) ---------------------------------------------------
+
+
+class _FakeKokoro:
+    """Stands in for KokoroVoices: same voice table, a tone instead of speech."""
+
+    from yappy.tier1.commands import KOKORO_VOICES as voices
+    variants = (0.85, 1.0, 1.15)
+
+    def __init__(self):
+        self.calls = []
+
+    def check(self):
+        pass
+
+    def random_variant(self, rng):
+        return round(rng.uniform(0.85, 1.2), 2)
+
+    def __call__(self, spoken, voice, speed, rng):
+        self.calls.append((spoken, voice, speed))
+        n = int(16000 * (0.6 + 0.05 * len(spoken.split())) / speed)
+        return (0.2 * np.sin(2 * np.pi * 180 * np.arange(n) / 16000)).astype(np.float32)
+
+
+def test_kokoro_build_tags_rows_and_renders_bank_without_say(tmp_path):
+    from yappy.tier1 import commands
+    from yappy.tier1.sources import commercial_ok, row_licenses
+
+    synth = _FakeKokoro()
+    rows = commands.build(tmp_path, n_tts=40, n_splice=0, engine="kokoro", synth=synth)
+    assert len(rows) == 40 and {r["source"] for r in rows} == {"commands_kokoro"}
+    assert all(r["speaker"].startswith("kokoro:") and r["audio_filepath"].startswith("audio/commands_kokoro/")
+               for r in rows)
+    assert {r["accent"] for r in rows} <= set(commands.KOKORO_VOICES)
+    assert all(row_licenses(r) == ["Apache-2.0"] and commercial_ok(r) for r in rows)
+    assert M.read_jsonl(tmp_path / "commands_kokoro.jsonl") == rows
+    bank = M.read_jsonl(tmp_path / "commands_kokoro_bank.jsonl")
+    n_voices = sum(map(len, commands.KOKORO_VOICES.values()))
+    assert len(bank) == len(commands.TRAILING) * n_voices * 3 and {b["engine"] for b in bank} == {"kokoro"}
+    assert not (tmp_path / "commands_train.jsonl").exists()  # macOS outputs untouched
+    # Resuming reuses the cached audio and labels every clip with the same voice.
+    again = commands.build(tmp_path, n_tts=40, n_splice=0, engine="kokoro", synth=_FakeKokoro())
+    assert [r["speaker"] for r in again] == [r["speaker"] for r in rows]
+
+
+def test_kokoro_splice_uses_only_commercial_clean_speech(tmp_path):
+    from yappy.tier1 import commands
+
+    commands.render_bank(tmp_path, "kokoro", _FakeKokoro())
+    tone = 0.2 * np.sin(2 * np.pi * 150 * np.linspace(0, 3, 48000, dtype=np.float32))
+    M.write_flac(tone, tmp_path / "audio/cv/a.flac")
+    M.write_flac(tone, tmp_path / "audio/ng/a.flac")
+    cv = tmp_path / "commonvoice_train.jsonl"
+    M.write_jsonl(cv, [M.row("audio/cv/a.flac", "We met at the market", 3.0, "cv:x", "commonvoice", "nigerian")])
+    afri = tmp_path / "afrispeech_train.jsonl"
+    M.write_jsonl(afri, [M.row("audio/ng/a.flac", "I went to the clinic", 3.0, "afrispeech:y", "afrispeech",
+                               "nigerian")])
+    rows = commands.splice(tmp_path, 6, [cv, afri], workers=1)
+    assert len(rows) == 6 and {r["speaker"] for r in rows} == {"cv:x"}  # AfriSpeech (NC) never spliced
+    assert {r["source"] for r in rows} == {"commands_kokoro_splice"}
+    assert all(r["cmd_voice"].startswith("kokoro:") for r in rows)
+    assert (tmp_path / "commands_kokoro_splice.jsonl").exists() and not (tmp_path / "commands_splice.jsonl").exists()
+    with pytest.raises(ValueError, match="commercial-clean"):
+        commands.splice(tmp_path, 2, [afri], workers=1)
+
+
+def _kokoro_rows(per_voice=6):
+    from yappy.tier1.commands import KOKORO_VOICES
+
+    return [M.row(f"audio/commands_kokoro/{v}_{i}.flac", f"Yappy, search the folder number {i} now.", 2.5,
+                  f"kokoro:{v}", "commands_kokoro", "commands", accent=acc)
+            for acc, vs in KOKORO_VOICES.items() for v in vs for i in range(per_voice)]
+
+
+def test_command_dev_holds_out_whole_voices_per_accent_family():
+    rows = _kokoro_rows()
+    train, dev = mix.split_commands(rows)
+    dev_voices = {r["speaker"] for r in dev}
+    assert dev_voices and not dev_voices & {r["speaker"] for r in train}  # voice-disjoint
+    accent = {r["speaker"]: r["accent"] for r in rows}
+    held = {accent[v] for v in dev_voices}
+    assert {"us", "uk", "indian"} <= held  # every family with 3+ voices gets an unseen dev voice
+    assert not held & {"spanish", "brazilian", "italian"}  # 2-voice families keep both for training
+
+
+def test_commercial_only_keeps_kokoro_commands_and_refuses_say_afrispeech_l2arctic(tmp_path):
+    _licensed_world(tmp_path)  # AfriSpeech, SAA, macOS TTS + splices, Common Voice, AMI, LibriSpeech
+    _write(tmp_path, "l2arctic_train.jsonl",
+           [_row(f"l2arctic:A{s}", f"arabic speaker {s} line {i} goes here", "arabic", "l2arctic", 8.0)
+            for s in range(4) for i in range(20)])
+    _write(tmp_path, "commands_kokoro.jsonl", _kokoro_rows())
+    _write(tmp_path, "commands_kokoro_splice.jsonl",
+           [M.row(f"audio/commands_kokoro/splice_{i}.flac", f"spanish speaker 1 line {i} press enter.", 4.0,
+                  "cv:1", "commands_kokoro_splice", "commands", accent="spanish", cmd_voice="kokoro:ef_dora")
+            for i in range(5)]
+           + [M.row(f"audio/commands_kokoro/splice_ng_{i}.flac", f"nigerian speaker 2 line {i} press enter.", 4.0,
+                    "afrispeech:2", "commands_kokoro_splice", "commands", accent="nigerian",
+                    cmd_voice="kokoro:ef_dora") for i in range(5)])
+    rep = mix.build(tmp_path, {"nigerian": 0.5, "spanish": 0.5, "arabic": 0.5, "conversational": 0.2},
+                    commercial_only=True)
+
+    train = M.read_jsonl(tmp_path / "train.jsonl")
+    dev_cmd = M.read_jsonl(tmp_path / "dev_commands.jsonl")
+    held_out = [r for p in tmp_path.glob("*.jsonl") if p.name == "dev.jsonl" or p.name.startswith(("dev_", "eval_"))
+                for r in M.read_jsonl(p)]
+    # Kokoro commands are in: train and a voice-disjoint dev.
+    assert {r["source"] for r in train if r["group"] == "commands"} == {"commands_kokoro", "commands_kokoro_splice"}
+    assert dev_cmd and {r["source"] for r in dev_cmd} == {"commands_kokoro"}
+    assert not {r["speaker"] for r in dev_cmd} & {r["speaker"] for r in train}
+    # macOS say, AfriSpeech (incl. Kokoro splices of AfriSpeech speech) and L2-ARCTIC are out, everywhere.
+    assert {r["source"] for r in train + held_out} <= {"commonvoice", "ami", "librispeech_pc", "commands_kokoro",
+                                                         "commands_kokoro_splice"}
+    assert not any(r["speaker"].startswith(("afrispeech:", "l2arctic:", "tts:")) for r in train + held_out)
+    lic = rep["licenses"]
+    assert lic["commands_kokoro"] == {"licenses": ["Apache-2.0"], "commercial_ok": True, "rows": 222,
+                                      "refused_rows": 0}
+    assert lic["commands_kokoro_splice"]["refused_rows"] == 5  # the AfriSpeech-speech splices
+    assert lic["commands_tts"]["refused_rows"] == 200 and lic["l2arctic"]["refused_rows"] == 80
+    refused = next(w for w in rep["warnings"] if w.startswith("--commercial-only refused"))
+    for s in ("afrispeech", "commands_tts", "commands_splice", "l2arctic", "saa"):
+        assert s in refused
+    assert not any("no usable command clips" in w for w in rep["warnings"])
+    # Speaker and hour counts per source, with the accent families of the TTS voices.
+    by_src = rep["groups"]["commands"]["by_source"]
+    assert set(by_src) == {"commands_kokoro", "commands_kokoro_splice"}
+    assert by_src["commands_kokoro_splice"]["speakers"] == 1 and by_src["commands_kokoro"]["used_h"] > 0
+
+
+def test_mix_report_breaks_groups_down_by_source_and_accent(tmp_path):
+    rows = []
+    for label, n_spk in (("nigerian", 3), ("ghanaian", 2), ("yoruba", 1)):
+        rows += [M.row(f"audio/cv/{label}{s}_{i}.flac", f"{label} speaker {s} says line {i} today", 10.0,
+                       f"cv:{label}{s}", "commonvoice", "nigerian", accent=label)
+                 for s in range(n_spk) for i in range(30)]
+    _write(tmp_path, "commonvoice_train.jsonl", rows)
+    _write(tmp_path, "librispeech_pc_train.jsonl",
+           [_row(f"librispeech:{s}", f"native {s} reads line {i} aloud", "native", "librispeech_pc", 12.0)
+            for s in range(10) for i in range(100)])
+    rep = mix.build(tmp_path, {"nigerian": 0.2}, commercial_only=True)
+    ng = rep["groups"]["nigerian"]
+    assert ng["by_source"]["commonvoice"]["speakers"] == 6
+    assert {k: v["speakers"] for k, v in ng["by_accent"].items()} == {"ghanaian": 2, "nigerian": 3, "yoruba": 1}
+    assert ng["by_accent"]["nigerian"]["available_h"] == pytest.approx(0.25)
+    assert sum(v["used_h"] for v in ng["by_accent"].values()) == pytest.approx(ng["used_h"], abs=0.05)

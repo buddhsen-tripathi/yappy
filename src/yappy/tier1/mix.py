@@ -1,7 +1,8 @@
 """Build the Tier-1 training mix and the held-out sets from whatever per-source manifests exist.
 
-Inputs (in ``<root>``): ``<source>_{train,dev,eval}.jsonl`` from ``sources`` and
-``commands_train.jsonl`` from ``commands``. Any source may be missing (e.g. L2-ARCTIC
+Inputs (in ``<root>``): ``<source>_{train,dev,eval}.jsonl`` from ``sources`` and the command
+clips from ``commands`` (``commands_kokoro[_splice].jsonl``, and in the lab
+``commands_train.jsonl`` / ``commands_splice.jsonl`` from macOS voices). Any source may be missing (e.g. L2-ARCTIC
 still awaiting approval): the mix is built from what is there, and the report says
 which groups are thin or empty. ``strict=True`` turns an empty accent group into an error.
 
@@ -12,14 +13,17 @@ Outputs (in ``<root>``):
                        conversational, commands): logged as ``dev_<group>_val_wer`` at every validation
   eval_<group>.jsonl   held-out speakers per accent group, for ``yappy-bench --eval-manifest``
   eval_ami.jsonl       AMI's held-out test meetings (conversational native and L2 English)
-  mix_report.json      hours / clips / speakers per group, sources found and their licences,
-                       warnings, leak checks
+  mix_report.json      hours / clips / speakers per group, broken down by source and by accent
+                       label (e.g. Common Voice's West African labels), sources found and their
+                       licences, warnings, leak checks
 
-``commercial_only=True`` keeps only sources whose audio and transcripts are CC0 1.0 or CC BY 4.0
+``commercial_only=True`` keeps only CC0 1.0 / CC BY 4.0 speech and Apache-2.0 synthetic speech
 (``sources.LICENSES``): AfriSpeech-200, L2-ARCTIC, the Speech Accent Archive and the macOS-TTS
-command clips are refused, in train, dev and eval alike, and the report says so per source.
+command clips are refused, in train, dev and eval alike, and the report says so per source. The
+Kokoro command clips (and Kokoro splices of CC0 / CC BY speech) are kept.
 
 Command dev = TTS voices AND long phrasings held out of training (by hash): new voices, new wording.
+Voices are held out per engine and accent, so dev hears unseen voices of the larger accent families.
 
 Checks (the build fails if any is violated):
   * no EdAcc anywhere
@@ -34,7 +38,7 @@ import random
 from pathlib import Path
 
 from yappy.tier1 import manifest as M
-from yappy.tier1.sources import COMMERCIAL_OK, LICENSES, commercial_ok, row_licenses
+from yappy.tier1.sources import COMMAND_TTS_SOURCES, COMMERCIAL_OK, LICENSES, commercial_ok, row_licenses
 
 ACCENT_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2")
 TARGET_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european")  # what Yappy is for
@@ -51,7 +55,10 @@ REPLAY_FRAC = 0.18  # clean native English, as a share of the final mix (spec: 1
 COMMANDS_REPEAT = 2
 COMMANDS_FRAC = 0.06  # commands as a share of the final mix when commands_frac is used (spec: 5-7%)
 COMMANDS_MAX_REPEAT = 12.0  # SpecAugment + speed/level variety keep repeats from being memorised
-COMMANDS_DEV_FRAC = 0.15  # share of TTS voices held out of training for dev_commands
+COMMANDS_DEV_FRAC = 0.15  # share of TTS voices held out of training for dev_commands (per accent family)
+COMMANDS_DEV_MIN_VOICES = 3  # smaller accent families keep every voice in training
+COMMAND_MANIFESTS = ("commands_train", "commands_splice",  # macOS voices (Mac) + splices (GPU box)
+                     "commands_kokoro", "commands_kokoro_splice")  # Kokoro-82M + splices (anywhere)
 COMMANDS_DEV_TEXT_FRAC = 0.2  # share of long (4+ word) command phrasings held out with them
 DEV_PER_GROUP = 300
 THIN_HOURS = 5.0
@@ -62,7 +69,7 @@ def _load(root: Path) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
     found: dict[str, list[str]] = {}
     for p in sorted(root.glob("*_*.jsonl")):
         stem = p.stem
-        if stem.startswith(("eval_", "dev_")) or stem == "commands_train":
+        if stem.startswith(("eval_", "dev_")) or stem.startswith("commands_"):
             continue
         source, split = stem.rsplit("_", 1)
         if split in out:
@@ -70,7 +77,7 @@ def _load(root: Path) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
             out[split] += rows  # paths are relative to root, like the outputs: no rebase needed
             found.setdefault(source, []).append(split)
             print(f"  loaded {p.name}: {len(rows)} rows", flush=True)
-    for name in ("commands_train", "commands_splice"):  # TTS (Mac) and spliced real speech (GPU box)
+    for name in COMMAND_MANIFESTS:
         cmd = root / f"{name}.jsonl"
         if cmd.exists():
             rows = M.read_jsonl(cmd)
@@ -90,9 +97,15 @@ def split_commands(rows: list[dict], dev_frac: float = COMMANDS_DEV_FRAC,
     enter.") stay in both: they are the core vocabulary and below the leak check's 4-word floor.
     Spliced clips (real train speakers) stay in train unless their command audio is a held voice.
     """
-    voices = sorted({r["speaker"] for r in rows if r["source"] == "commands_tts"},
-                    key=lambda v: M.bucket(v, "commands-dev"))
-    held = set(voices[:max(1, round(len(voices) * dev_frac))]) if len(voices) > 1 else set()
+    families: dict[tuple, set[str]] = {}
+    for r in rows:
+        if r["source"] in COMMAND_TTS_SOURCES:
+            families.setdefault((r["source"], r.get("accent")), set()).add(r["speaker"])
+    held: set[str] = set()
+    for voices in families.values():
+        if len(voices) >= COMMANDS_DEV_MIN_VOICES:
+            order = sorted(voices, key=lambda v: M.bucket(v, "commands-dev"))
+            held |= set(order[:max(1, round(len(order) * dev_frac))])
 
     def long(r):
         return len(M.norm_key(r["text"]).split()) >= 4
@@ -133,7 +146,8 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
           commands_max_repeat: float = COMMANDS_MAX_REPEAT, commercial_only: bool = False) -> dict:
     """``commands_frac`` (e.g. 0.06) sizes command clips as that share of the final mix (upsampled up
     to ``commands_max_repeat`` x); otherwise every command clip is repeated ``commands_repeat`` times.
-    ``commercial_only`` drops every row not licensed CC0 1.0 / CC BY 4.0 before anything else."""
+    ``commercial_only`` drops every row not licensed CC0 1.0 / CC BY 4.0 / Apache-2.0 (synthetic speech)
+    before anything else."""
     root = Path(root)
     hours = {**DEFAULT_HOURS, **(hours or {})}
     data, found = _load(root)
@@ -145,14 +159,15 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
         data = {split: [r for r in rows if commercial_ok(r)] for split, rows in data.items()}
         refused = sorted(s for s, v in licenses.items() if v["refused_rows"])
         if refused:
-            warnings.append(f"--commercial-only refused (not CC0 / CC BY 4.0): {', '.join(refused)}")
+            warnings.append(f"--commercial-only refused (not CC0 / CC BY 4.0 / Apache-2.0): {', '.join(refused)}")
     missing = [s for s in KNOWN_SOURCES if s not in found
                and not (commercial_only and LICENSES[s] not in COMMERCIAL_OK)]
     if missing:
         warnings.append(f"sources not built (skipped): {', '.join(missing)}")
     if not any(r["group"] == "commands" for r in data["train"]):
         warnings.append("no usable command clips: the mix has no command training data"
-                        + (" (macOS-TTS clips are not commercial-clean)" if commercial_only else ""))
+                        + (" (macOS-TTS clips are not commercial-clean: build Kokoro clips with "
+                           "`python -m yappy.tier1 commands --engine kokoro`)" if commercial_only else ""))
 
     cmd_rows = [r for r in data["train"] if r["group"] == "commands"]
     cmd_train, cmd_dev = split_commands(cmd_rows)
@@ -177,7 +192,10 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
         report["groups"][g] = {"available_h": round(avail, 1), "target_h": hours.get(g, 0.0),
                                "used_h": round(M.hours(rows), 1), "repeat": factor,
                                "speakers": len({r["speaker"] for r in pool}),
-                               "sources": sorted({r["source"] for r in pool})}
+                               "sources": sorted({r["source"] for r in pool}),
+                               "by_source": breakdown(pool, rows, "source")}
+        if any("accent" in r for r in pool):
+            report["groups"][g]["by_accent"] = breakdown(pool, rows, "accent")
         if g in TARGET_GROUPS:
             if not pool:
                 warnings.append(f"{g}: NO training data")
@@ -200,6 +218,7 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
                                     "sources": {s: sum(r["source"] == s for r in cmd_pool)
                                                 for s in sorted({r["source"] for r in cmd_pool})},
                                     "clips": len(cmd_pool),
+                                    "by_source": breakdown(cmd_pool, cmds, "source"),
                                     "voices": len({r["speaker"] for r in cmds}),
                                     "dev_voices": sorted({r["speaker"] for r in cmd_dev})}
 
@@ -285,12 +304,29 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     if commercial_only:  # belt and braces: nothing written may carry another licence
         bad = [r["audio_filepath"] for r in mix + dev_rows + data["eval"] if not commercial_ok(r)]
         assert not bad, f"--commercial-only leak: {bad[:5]}"
-        report["checks"].append("CC0 / CC BY 4.0 only (--commercial-only)")
+        report["checks"].append("CC0 / CC BY 4.0 / Apache-2.0 only (--commercial-only)")
     (root / "mix_report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     for w in warnings:
         print(f"  WARNING: {w}", flush=True)
     return report
+
+
+def breakdown(pool: list[dict], used: list[dict], key: str) -> dict[str, dict]:
+    """Speakers and hours per value of ``key`` (source, accent label): available in the pool, and
+    used in the mix (repeats included). Command TTS clips count each voice as a speaker."""
+    out: dict[str, dict] = {}
+    for rows, field in ((pool, "available_h"), (used, "used_h")):
+        for r in rows:
+            if r.get(key) is None:
+                continue
+            s = out.setdefault(str(r[key]), {"speakers": set(), "clips": 0, "available_h": 0.0, "used_h": 0.0})
+            s[field] += r["duration"] / 3600
+            if field == "available_h":
+                s["speakers"].add(r["speaker"])
+                s["clips"] += 1
+    return {k: {"speakers": len(v["speakers"]), "clips": v["clips"], "available_h": round(v["available_h"], 2),
+                "used_h": round(v["used_h"], 2)} for k, v in sorted(out.items())}
 
 
 def license_report(data: dict[str, list[dict]], commercial_only: bool) -> dict[str, dict]:

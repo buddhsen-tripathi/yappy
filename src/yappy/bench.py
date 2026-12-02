@@ -14,7 +14,15 @@ Eval sets
   extra     optional: Tier-1 held-out manifests (--eval-manifest data/tier1/eval_*.jsonl), e.g.
             AfriSpeech NG test, L2-ARCTIC held-out Arabic speakers, Speech Accent Archive
 
-Local Tier-1 exports run like any model: --models parakeet-coreml:exports/tier1-coreml
+Local exports run like any model: --models parakeet-coreml:exports/yappy-0.1-beta-coreml
+
+Public benchmarks (``--public``): EdAcc, LibriSpeech test-clean / test-other, AMI ihm test, FLEURS
+en_us test and the Yappy Command Suite, plus bundle size, memory and latency. Writes
+results/<run>/public_report.md, a leaderboard ready for README.md and docs/MODEL_CARD.md:
+
+    uv run yappy-bench --public --models parakeet-coreml:exports/yappy-0.1-beta-coreml parakeet-tdt-0.6b-v3
+    uv run yappy-bench --public --public-limit 200 --public-sets librispeech_clean ami   # quick subset
+    uv run yappy-bench public-report results/<run>                                       # re-render
 """
 
 from __future__ import annotations
@@ -100,27 +108,15 @@ def _wired_mb() -> float:
     return int(re.search(r"Pages wired down:\s+(\d+)", out).group(1)) * page / 1e6
 
 
-def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boost_wer: bool,
-           manifests: list[Path] = (), extra_per_group: int = 150) -> None:
+def _load_and_probe(model_name: str, cmds: list[dict]):
+    """Load the model and measure what it adds: (model, first-call seconds, memory dict, supports_boost)."""
     import numpy as np
 
     from yappy import asr
     from yappy.audio import load_file
     from yappy.boosting import APP_KEYTERMS
-    from yappy.commands import route
-    from yappy.data import commands_synth
     from yappy.memstat import footprint_mb, peak_footprint_mb
-    from yappy.normalize import normalize
 
-    # Import every runtime first, so the baseline is the same for all models
-    # (coremltools pulls in torch: ~250 MB that a Swift app would not carry).
-    import coremltools  # noqa: F401
-    import mlx.core  # noqa: F401
-    import parakeet_mlx  # noqa: F401
-
-    cmds = commands_synth.load()
-
-    # 1. Memory probe, before any eval data is loaded: model + a ~15 s clip.
     runtime_mb, wired0 = footprint_mb(), _wired_mb()
     model = asr.get(model_name)
     probe = np.concatenate([load_file(c["path"]) for c in cmds[:8]])[: 15 * 16000]
@@ -139,6 +135,30 @@ def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boo
     est_model_mb = model_process_mb + (max(0.0, wired_delta_mb) if uses_ane else 0.0)
     print(f"  {model_name}: model ~{est_model_mb:.0f} MB (process +{model_process_mb:.0f}, "
           f"wired +{wired_delta_mb:.0f}, runtime {runtime_mb:.0f})", flush=True)
+    mem = {"runtime_mb": runtime_mb, "model_process_mb": model_process_mb, "wired_delta_mb": wired_delta_mb,
+           "uses_ane": uses_ane, "est_model_mb": est_model_mb}
+    return model, load_s, mem, boost
+
+
+def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boost_wer: bool,
+           manifests: list[Path] = (), extra_per_group: int = 150) -> None:
+    from yappy.audio import load_file
+    from yappy.boosting import APP_KEYTERMS
+    from yappy.commands import route
+    from yappy.data import commands_synth
+    from yappy.memstat import peak_footprint_mb
+    from yappy.normalize import normalize
+
+    # Import every runtime first, so the baseline is the same for all models
+    # (coremltools pulls in torch: ~250 MB that a Swift app would not carry).
+    import coremltools  # noqa: F401
+    import mlx.core  # noqa: F401
+    import parakeet_mlx  # noqa: F401
+
+    cmds = commands_synth.load()
+
+    # 1. Memory probe, before any eval data is loaded: model + a ~15 s clip.
+    model, load_s, mem, boost = _load_and_probe(model_name, cmds)
 
     # 2. Eval sets.
     accented = pickle.loads(_cache_path("accented", per_group).read_bytes())
@@ -171,9 +191,7 @@ def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boo
         return rows
 
     result = {
-        "model": model_name, "load_s": load_s,
-        "mem": {"runtime_mb": runtime_mb, "model_process_mb": model_process_mb,
-                "wired_delta_mb": wired_delta_mb, "uses_ane": uses_ane, "est_model_mb": est_model_mb},
+        "model": model_name, "load_s": load_s, "mem": mem,
         "accented": run_set(accented),
         "short": run_set(short),
         "commands": run_commands(None),
@@ -371,6 +389,263 @@ def report(run_dir: Path) -> str:
 
 
 # ----------------------------------------------------------------------------
+# Public benchmarks (--public)
+# ----------------------------------------------------------------------------
+
+PUBLIC_DIR = "public"  # per-model JSON lives in results/<run>/public/, apart from the bake-off's
+
+
+def public_prepare(sets: list[str], limit: int | None) -> None:
+    """Materialize every public set (subprocess: decoding and resampling stay out of the coordinator)."""
+    from yappy.data import commands_synth, public_benchmarks as PB
+
+    for name in sets:
+        PB.materialize(name, PB.ROOT, limit)
+    commands_synth.load()
+
+
+def bundle_mb(model) -> float | None:
+    """On-disk size of the model's weights folder: a local export, or the Hugging Face cache snapshot."""
+    from yappy import asr
+
+    root = getattr(model, "root", None)
+    if root is None and isinstance(model, asr.ParakeetCoreML):
+        root = _hf_snapshot(asr.COREML_REPO)
+    if root is None:
+        repo = getattr(model, "repo", None)
+        if repo:
+            root = Path(repo) if Path(repo).exists() else _hf_snapshot(repo)
+    return dir_mb(Path(root)) if root and Path(root).exists() else None
+
+
+def _hf_snapshot(repo: str) -> Path | None:
+    try:
+        from huggingface_hub import snapshot_download
+
+        return Path(snapshot_download(repo, local_files_only=True))
+    except Exception:  # noqa: BLE001  (not cached: size unknown)
+        return None
+
+
+def dir_mb(root: Path) -> float:
+    """Total size in MB, following symlinks (HF cache snapshots) and counting each file once."""
+    seen, total = set(), 0
+    for p in Path(root).rglob("*"):
+        if p.is_file():
+            real = p.resolve()
+            if real not in seen:
+                seen.add(real)
+                total += real.stat().st_size
+    return total / 1e6
+
+
+def latency_table(rows: list[dict]) -> dict[str, dict]:
+    """p50 / p99 transcription time (ms) per clip-length bucket (``LATENCY_BINS``)."""
+    out = {}
+    for name, (lo, hi) in LATENCY_BINS.items():
+        ms = [r["ms"] for r in rows if lo <= r["sec"] <= hi]
+        out[name] = {"p50": _p(ms, 50), "p99": _p(ms, 99), "n": len(ms)}
+    return out
+
+
+def command_summary(rows: list[dict]) -> dict:
+    """Command Suite scores: everything, wake-word commands, trailing commands, false triggers on plain text."""
+    pos = [r for r in rows if r["want"]]
+    neg = [r for r in rows if not r["want"]]
+    wake = [r for r in pos if r["say"].lower().startswith("yappy")]
+    trailing = [r for r in pos if not r["say"].lower().startswith("yappy")]
+    rate = lambda rs: sum(r["ok"] for r in rs) / len(rs) if rs else float("nan")
+    return {"all": rate(rows), "wake": rate(wake), "trailing": rate(trailing),
+            "false_triggers": sum(bool(r["got"]) for r in neg) / len(neg) if neg else float("nan"),
+            "n": len(rows), "n_wake": len(wake), "n_trailing": len(trailing), "n_negative": len(neg)}
+
+
+def public_worker(model_name: str, sets: list[str], limit: int | None, out: Path, boost_wer: bool) -> None:
+    """One model, one process: every public set, the Command Suite, memory, size and latency."""
+    from yappy.audio import load_file
+    from yappy.boosting import APP_KEYTERMS
+    from yappy.commands import route
+    from yappy.data import commands_synth, public_benchmarks as PB
+    from yappy.memstat import peak_footprint_mb
+    from yappy.normalize import normalize
+
+    import coremltools  # noqa: F401  (same runtime baseline for every model, as in the bake-off)
+    import mlx.core  # noqa: F401
+    import parakeet_mlx  # noqa: F401
+
+    cmds = commands_synth.load()
+    model, load_s, mem, boost = _load_and_probe(model_name, cmds)
+    shipping = (APP_KEYTERMS if boost else None, True)  # the app's decoding: English-only + phrases
+
+    def run_set(rows, keyterms=None, english_only=False):
+        res = []
+        for i, r in enumerate(rows):
+            audio = load_file(r["path"])
+            t = time.perf_counter()
+            tr = model.transcribe(audio, keyterms, english_only)
+            ms = (time.perf_counter() - t) * 1000
+            res.append({"id": r["id"], "group": r.get("group", ""), "speaker": r.get("speaker", ""),
+                        "sec": len(audio) / 16000, "ms": ms, "ref": normalize(r["text"]), "hyp": normalize(tr.text)})
+            if (i + 1) % 250 == 0:
+                print(f"  {model_name}: {i + 1}/{len(rows)}", flush=True)
+        return res
+
+    result: dict = {"model": model_name, "load_s": load_s, "mem": mem, "bundle_mb": bundle_mb(model),
+                    "supports_boost": boost, "decoding": getattr(model, "decoding", None) or {},
+                    "limit": limit, "sets": {}, "sets_boost": {}}
+    for name in sets:
+        rows = PB.load(PB.manifest_path(name, PB.ROOT, limit))
+        print(f"  {model_name}: {name} ({len(rows)} clips)", flush=True)
+        result["sets"][name] = run_set(rows)
+        if boost_wer and boost:
+            result["sets_boost"][name] = run_set(rows, *shipping)
+
+    cmd_rows = []
+    for c in cmds:
+        audio = load_file(c["path"])
+        t = time.perf_counter()
+        tr = model.transcribe(audio, *shipping)
+        p = route(tr, audio)
+        ms = (time.perf_counter() - t) * 1000
+        got = [(a.kind.value, a.arg) for a in p.actions]
+        cmd_rows.append({"accent": c["accent"], "say": c["say"], "want": c["actions"], "raw": tr.text,
+                         "got": got, "ok": _actions_match(got, c["actions"]), "sec": len(audio) / 16000, "ms": ms})
+    result["commands"] = cmd_rows
+    result["peak_footprint_mb"] = peak_footprint_mb()
+    out.write_text(json.dumps(result))
+    print(f"  {model_name}: done", flush=True)
+
+
+def _cell(x: float | None, fmt: str = "{:.1%}") -> str:
+    return "n/a" if x is None or x != x else fmt.format(x)
+
+
+def public_summary(result: dict) -> dict:
+    """Leaderboard numbers for one model's public_worker output."""
+    wer = {name: _wer(rows) for name, rows in result["sets"].items()}
+    lat_rows = [r for rows in result["sets"].values() for r in rows] + result.get("commands", [])
+    mem = result.get("mem") or {}
+    return {"model": result["model"], "wer": wer,
+            "wer_boost": {n: _wer(rows) for n, rows in result.get("sets_boost", {}).items()},
+            "avg_wer": (sum(wer.values()) / len(wer)) if wer and all(w == w for w in wer.values()) else float("nan"),
+            "commands": command_summary(result["commands"]) if result.get("commands") else None,
+            "bundle_mb": result.get("bundle_mb"), "memory_mb": mem.get("est_model_mb"),
+            "latency": latency_table(lat_rows), "load_s": result.get("load_s"),
+            "clips": {n: len(rows) for n, rows in result["sets"].items()},
+            "hours": {n: sum(r["sec"] for r in rows) / 3600 for n, rows in result["sets"].items()},
+            "speakers": {n: len({r["speaker"] for r in rows}) for n, rows in result["sets"].items()}}
+
+
+def render_public(summaries: list[dict], run_name: str) -> str:
+    """The Markdown leaderboard (pure: takes public_summary() dicts)."""
+    from yappy.data.public_benchmarks import COMMANDS, SETS
+
+    sets = [n for n in SETS if any(n in s["wer"] for s in summaries)]
+    lat = list(LATENCY_BINS)
+    head = (["model"] + [SETS[n].label for n in sets] + ["**avg WER**", "wake word", "trailing cmds",
+                                                         "false triggers", "size", "memory"]
+            + [f"{b} p50 / p99" for b in lat])
+    L = [f"# Public benchmarks: {run_name}", "",
+         "WER (lower is better) on public test sets, the Yappy Command Suite (higher is better, false "
+         "triggers should be 0%), on-disk model size, model memory and transcription latency on this Mac.", "",
+         "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for s in summaries:
+        c = s["commands"] or {}
+        cells = [s["model"]] + [_cell(s["wer"].get(n)) for n in sets] + [f"**{_cell(s['avg_wer'])}**"]
+        cells += [_cell(c.get("wake")), _cell(c.get("trailing")), _cell(c.get("false_triggers")),
+                  _cell(s["bundle_mb"], "{:.0f} MB"), _cell(s["memory_mb"], "{:.0f} MB")]
+        cells += [f"{_cell(s['latency'][b]['p50'], '{:.0f}')} / {_cell(s['latency'][b]['p99'], '{:.0f}')} ms"
+                  for b in lat]
+        L.append("| " + " | ".join(cells) + " |")
+
+    boosted = [s for s in summaries if s["wer_boost"]]
+    if boosted:
+        L += ["", "### With the app's decoding (English-only + phrase boost)", "",
+              "| model | " + " | ".join(SETS[n].label for n in sets) + " |", "|" + "---|" * (len(sets) + 1)]
+        for s in boosted:
+            L.append(f"| {s['model']} | " + " | ".join(_cell(s["wer_boost"].get(n)) for n in sets) + " |")
+
+    ref = summaries[0] if summaries else None
+    L += ["", "### Test sets", "", "| set | source | licence | clips | hours | speakers |", "|---|---|---|---|---|---|"]
+    for n in sets:
+        L.append(f"| {SETS[n].label} | [{SETS[n].source}]({SETS[n].url}) | {SETS[n].license} | "
+                 f"{ref['clips'].get(n, 0) if ref else 0} | {ref['hours'].get(n, 0.0) if ref else 0:.2f} | "
+                 f"{ref['speakers'].get(n, 0) if ref else 0} |")
+    c0 = (ref or {}).get("commands") or {}
+    L.append(f"| {COMMANDS.label} | {COMMANDS.source} | {COMMANDS.license} | {c0.get('n', 0)} | - | - |")
+    L += ["",
+          "**Normalization.** References and hypotheses both go through Whisper's English text normalizer "
+          "(case, punctuation, numbers, British/American spelling and fillers such as \"uh\" and \"mm-hmm\"), "
+          "then jiwer WER over all clips of a set. Clips whose reference normalizes to nothing (AMI back-channels "
+          "like \"Mm-hmm.\") are skipped. **avg WER** is the plain mean of the set columns.",
+          "",
+          "**Decoding.** WER columns use each model's default decoding. The Command Suite uses the app's "
+          "decoding: English-only plus phrase boosting of \"Yappy\" and the command phrases, where the model "
+          "supports it. Wake word = \"Yappy …\" commands parsed correctly; trailing cmds = commands said at "
+          "the end of dictation (\"… press enter\"); false triggers = plain sentences with command-like words "
+          "that ran an action.",
+          "",
+          "**Size, memory, latency.** Size = model files on disk. Memory = physical footprint the model adds "
+          "to the process, plus the memory the Neural Engine wires for CoreML models. Latency = offline "
+          "transcription of a whole clip after it ends, p50 / p99 per clip-length bucket "
+          f"({', '.join(f'{b}: {lo:g}-{hi:g} s' for b, (lo, hi) in LATENCY_BINS.items())}), Python runner.",
+          ""]
+    if ref and ref.get("clips") and any(s.get("limit") for s in summaries):
+        L.append("_Quick run: clips per set were capped (`--public-limit`); not comparable to full-set numbers._")
+        L.append("")
+    return "\n".join(L)
+
+
+def _json_safe(x):
+    """NaN (no clips in a bucket, set not run) as null, so the JSON stays standard."""
+    if isinstance(x, float):
+        return None if x != x else x
+    if isinstance(x, dict):
+        return {k: _json_safe(v) for k, v in x.items()}
+    if isinstance(x, list | tuple):
+        return [_json_safe(v) for v in x]
+    return x
+
+
+def public_report(run_dir: Path) -> str:
+    results = [json.loads(p.read_text()) for p in sorted((run_dir / PUBLIC_DIR).glob("*.json"))]
+    if not results:
+        return "no public results"
+    summaries = [public_summary(r) | {"limit": r.get("limit")} for r in results]
+    md = render_public(summaries, run_dir.name)
+    (run_dir / "public_report.md").write_text(md)
+    (run_dir / "public_report.json").write_text(json.dumps(_json_safe(summaries), indent=1))
+    return md
+
+
+def run_public(a) -> None:
+    from yappy.data.public_benchmarks import SETS
+
+    sets = a.public_sets or list(SETS)
+    unknown = [n for n in sets if n not in SETS]
+    if unknown:
+        raise SystemExit(f"unknown --public-sets {unknown}; choose from {', '.join(SETS)}")
+    limit = a.public_limit or None
+    opts = ["--sets", *sets] + (["--limit", str(limit)] if limit else [])
+    run_dir = RESULTS / (a.run or f"public_{datetime.now():%Y%m%d_%H%M}")
+    (run_dir / PUBLIC_DIR).mkdir(parents=True, exist_ok=True)
+    me = [sys.executable, "-m", "yappy.bench"]
+    print("preparing public sets (subprocess)...", flush=True)
+    subprocess.run([*me, "public-prepare", *opts], check=True)
+    for name in a.models:
+        out = run_dir / PUBLIC_DIR / f"{_safe(name)}.json"
+        if out.exists():
+            print(f"{name}: already done, skipping", flush=True)
+            continue
+        print(f"{name}: starting (subprocess)", flush=True)
+        r = subprocess.run([*me, "public-worker", name, *opts, "--out", str(out),
+                            *(["--boost-wer"] if a.boost_wer else [])])
+        if r.returncode != 0:
+            print(f"{name}: FAILED (exit {r.returncode}), continuing", flush=True)
+    print(public_report(run_dir))
+
+
+# ----------------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------------
 
@@ -394,6 +669,16 @@ def main() -> None:
         sp.add_argument("--extra-per-group", type=int, default=150)
     rp = sub.add_parser("report")
     rp.add_argument("run_dir", type=Path)
+    pp = sub.add_parser("public-prepare")
+    pw = sub.add_parser("public-worker")
+    pw.add_argument("model")
+    pw.add_argument("--out", type=Path, required=True)
+    pw.add_argument("--boost-wer", action="store_true")
+    for sp in (pp, pw):
+        sp.add_argument("--sets", nargs="+", required=True)
+        sp.add_argument("--limit", type=int, default=0)
+    prr = sub.add_parser("public-report")
+    prr.add_argument("run_dir", type=Path)
     ap.add_argument("--models", nargs="+", default=ROSTER)
     ap.add_argument("--per-group", type=int, default=150)
     ap.add_argument("--short-per-group", type=int, default=60)
@@ -403,6 +688,12 @@ def main() -> None:
     ap.add_argument("--eval-manifest", type=Path, nargs="*", default=[],
                     help="extra held-out sets (Tier-1 eval_<group>.jsonl)")
     ap.add_argument("--extra-per-group", type=int, default=150)
+    ap.add_argument("--public", action="store_true",
+                    help="public benchmarks (EdAcc, LibriSpeech, AMI, FLEURS, Command Suite) -> public_report.md")
+    ap.add_argument("--public-sets", nargs="+", default=None,
+                    help="subset of: edacc librispeech_clean librispeech_other ami fleurs (default: all)")
+    ap.add_argument("--public-limit", type=int, default=0,
+                    help="cap clips per public set (deterministic, speaker-balanced; 0 = full sets)")
     a = ap.parse_args()
 
     if a.cmd == "worker":
@@ -413,6 +704,15 @@ def main() -> None:
     if a.cmd == "report":
         print(report(a.run_dir))
         return
+    if a.cmd == "public-prepare":
+        return public_prepare(a.sets, a.limit or None)
+    if a.cmd == "public-worker":
+        return public_worker(a.model, a.sets, a.limit or None, a.out, a.boost_wer)
+    if a.cmd == "public-report":
+        print(public_report(a.run_dir))
+        return
+    if a.public:
+        return run_public(a)
 
     sizes = ["--per-group", str(a.per_group), "--short-per-group", str(a.short_per_group)]
     if a.eval_manifest:

@@ -12,6 +12,7 @@ final class DictationController {
     let state: AppState
     let store: PreferencesStore
     let stats: StatsStore
+    let clips: ClipStore
     private let capture = AudioCapture()
     private let outputMute = OutputMute()
     private var muteTask: Task<Void, Never>?
@@ -30,10 +31,11 @@ final class DictationController {
     private var boostConfig: Keyterms.Config?
     private var loadGeneration = 0
 
-    init(state: AppState, store: PreferencesStore, stats: StatsStore) {
+    init(state: AppState, store: PreferencesStore, stats: StatsStore, clips: ClipStore = ClipStore()) {
         self.state = state
         self.store = store
         self.stats = stats
+        self.clips = clips
         hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkeys.onRelease = { [weak self] wasTap in self?.hotkeyReleased(wasTap: wasTap) }
         hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
@@ -216,13 +218,12 @@ final class DictationController {
         Task {
             try? await Task.sleep(for: Self.releaseTail)
             let audio = capture.stop()
-            let seconds = Double(audio.count) / Double(AudioSpec.sampleRate)
             state.transition(to: .transcribing)
             let stopped = ContinuousClock.now
             do {
                 let transcript = try await engine.transcribe(audio)
                 let parsed = router.route(transcript, audio: audio)
-                perform(parsed, committedIn: stopped, audioSeconds: seconds)
+                perform(parsed, committedIn: stopped, audio: audio)
             } catch {
                 show(error: error.localizedDescription)
             }
@@ -232,11 +233,11 @@ final class DictationController {
 
     // MARK: Acting on what was said
 
-    private func perform(_ parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant, audioSeconds: Double) {
+    private func perform(_ parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant, audio: [Float]) {
         // Latency ends when the text lands, or just before an app launch: opening an app takes as
         // long as the app does, and isn't dictation speed.
         var landed: ContinuousClock.Instant?
-        let record = { self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audioSeconds: audioSeconds) }
+        let record = { self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audio: audio) }
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
             var context = focus
@@ -357,15 +358,23 @@ final class DictationController {
         Int(((end - start) / .milliseconds(1)).rounded())
     }
 
-    private func record(_ parsed: ParsedUtterance, ms: Int, audioSeconds: Double) {
+    private func record(_ parsed: ParsedUtterance, ms: Int, audio: [Float]) {
+        let audioSeconds = Double(audio.count) / Double(AudioSpec.sampleRate)
         let summary = parsed.actions.map { a in
             if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
             return "↳ \(customCommand(a)?.phrase ?? ActionBadge(a).label)"
         }
         let text = ([parsed.text].filter { !$0.isEmpty } + summary).joined(separator: " · ")
         let words = parsed.text.split(whereSeparator: \.isWhitespace).count
-        state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms, app: focus.appName,
-                           bundleID: focus.bundleID, words: words))
+        let id = UUID()
+        let keepClip = store.prefs.keepClips && !audio.isEmpty
+        if keepClip {
+            Task.detached(priority: .utility) { [clips] in
+                try? clips.save(audio, sampleRate: AudioSpec.sampleRate, id: id)
+            }
+        }
+        state.record(.init(id: id, text: text, typed: parsed.text, isCommand: parsed.isCommand, commitMs: ms,
+                           app: focus.appName, bundleID: focus.bundleID, words: words, hasClip: keepClip))
         if store.prefs.keepStats {
             stats.add(DictationRecord(at: Date(), words: words, audioSeconds: audioSeconds, commitMs: ms,
                                       app: focus.appName, bundleID: focus.bundleID, isCommand: parsed.isCommand))

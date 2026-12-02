@@ -58,10 +58,11 @@ struct HomePage: View {
     }
 }
 
+/// Click to copy; hover for play, copy and delete.
 private struct SessionRow: View {
     let item: AppState.Dictation
+    @Environment(HistoryController.self) private var history
     @State private var hovering = false
-    @State private var copied = false
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
@@ -75,52 +76,23 @@ private struct SessionRow: View {
                 Text(item.text)
                     .font(Theme.Typography.body)
                     .foregroundStyle(item.isCommand ? Theme.Palette.inkSecondary : Theme.Palette.ink)
-                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let app = item.app {
                     Text(app).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkTertiary)
                 }
             }
             Spacer(minLength: Theme.Spacing.m)
-            ZStack(alignment: .trailing) {
-                Text("\(item.commitMs) ms")
-                    .font(Theme.Typography.metric)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .help("Key released → text in the app")
-                    .opacity(hovering && canCopy ? 0 : 1)
-                if canCopy {
-                    Button(action: copy) {
-                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(Theme.Typography.caption.weight(.semibold))
-                            .contentTransition(.symbolEffect(.replace))
-                            .foregroundStyle(copied ? Theme.Palette.accent : Theme.Palette.ink)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(Capsule().fill(Theme.Palette.row))
-                            .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(hovering ? 1 : 0)
-                    .scaleEffect(hovering ? 1 : 0.92)
-                    .help("Copy this dictation")
-                }
-            }
-            .animation(Theme.Motion.fade, value: hovering)
+            HistoryRowTrailing(item: item, history: history, hovering: hovering)
+                .frame(minHeight: 20)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .background(hovering ? Theme.Palette.wash : .clear)
         .contentShape(Rectangle())
-        .onHover { hovering = $0; if !$0 { copied = false } }
-    }
-
-    /// Commands that typed nothing ("↳ press enter") have nothing worth copying.
-    private var canCopy: Bool { !item.isCommand || item.words > 0 }
-
-    private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.text, forType: .string)
-        copied = true
+        .onHover { hovering = $0 }
+        .onTapGesture { history.copy(item) }
+        .help(item.canCopy ? "Click to copy" : "")
+        .accessibilityAddTraits(item.canCopy ? .isButton : [])
     }
 }
 

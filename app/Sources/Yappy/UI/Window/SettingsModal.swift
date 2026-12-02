@@ -298,7 +298,10 @@ private struct LocalContextSettings: View {
 private struct PrivacySettings: View {
     @Environment(PreferencesStore.self) private var store
     @Environment(StatsStore.self) private var stats
+    @Environment(HistoryController.self) private var history
     @State private var confirmingClear = false
+    @State private var confirmingClearClips = false
+    @State private var clipUsage = (count: 0, bytes: 0)
 
     var body: some View {
         @Bindable var store = store
@@ -309,7 +312,7 @@ private struct PrivacySettings: View {
                     .foregroundStyle(Theme.Palette.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Everything stays on this Mac").font(Theme.Typography.heading)
-                    Text("Audio is transcribed in memory by the on-device model and then discarded. Yappy never sends audio, text or numbers anywhere.")
+                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere.")
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -331,6 +334,18 @@ private struct PrivacySettings: View {
                     }
                 }
             }
+            SettingsGroup(title: "Recent audio") {
+                SettingsRow("Keep recent audio clips", subtitle: "The last \(ClipStore.limit) dictations, to replay them and learn from your fixes.") {
+                    Toggle("Keep recent audio clips", isOn: $store.prefs.keepClips).labelsHidden()
+                }
+                SettingsRow("Clips", subtitle: clipSummary) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        PillButton("Show in Finder") { reveal(history.clips.directory.path(percentEncoded: false)) }
+                        PillButton("Clear clips…", kind: .destructive) { confirmingClearClips = true }
+                            .disabled(clipUsage.count == 0)
+                    }
+                }
+            }
             SettingsGroup(title: "Files") {
                 SettingsRow("Preferences", subtitle: "Vocabulary, commands and settings, as JSON.") {
                     PillButton("Show in Finder") { reveal(store.url.path(percentEncoded: false)) }
@@ -343,6 +358,25 @@ private struct PrivacySettings: View {
         } message: {
             Text("Your word counts, streak and app usage start over. This can't be undone.")
         }
+        .confirmationDialog("Delete all audio clips?", isPresented: $confirmingClearClips) {
+            Button("Delete Clips", role: .destructive) {
+                history.clearClips()
+                refreshClips()
+            }
+        } message: {
+            Text("Recent dictations stay in your history but can no longer be played.")
+        }
+        .onAppear(perform: refreshClips)
+        .onChange(of: store.prefs.keepClips) { refreshClips() }
+    }
+
+    private var clipSummary: String {
+        guard clipUsage.count > 0 else { return "No clips saved." }
+        return "\(clipUsage.count.counted("clip")) · \(clipUsage.bytes.formatted(.byteCount(style: .file)))"
+    }
+
+    private func refreshClips() {
+        clipUsage = history.clips.usage()
     }
 }
 

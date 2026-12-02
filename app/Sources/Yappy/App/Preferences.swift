@@ -54,6 +54,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var shareFocusContext = true
     /// Record counts (never text) for Insights.
     var keepStats = true
+    /// Keep the audio of recent dictations on this Mac, to replay them and learn from corrections.
+    var keepClips = true
     var englishOnly = true
     /// A model bundle folder chosen in Settings; nil uses the built-in search order.
     var modelPath: String?
@@ -81,6 +83,7 @@ struct Preferences: Codable, Equatable, Sendable {
         sidebarCollapsed = try c.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? d.sidebarCollapsed
         shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
+        keepClips = try c.decodeIfPresent(Bool.self, forKey: .keepClips) ?? d.keepClips
         englishOnly = try c.decodeIfPresent(Bool.self, forKey: .englishOnly) ?? d.englishOnly
         modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath)
         vocabulary = try c.decodeIfPresent([VocabularyTerm].self, forKey: .vocabulary) ?? d.vocabulary

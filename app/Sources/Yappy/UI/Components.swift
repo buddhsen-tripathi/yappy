@@ -511,3 +511,31 @@ enum WindowID {
     static let main = "main"
     static let welcome = "welcome"
 }
+
+/// A small round icon button that lights up on hover, for row actions.
+struct RowIconButton: View {
+    let symbol: String
+    let help: String
+    var tint = Theme.Palette.inkSecondary
+    var size: CGFloat = 26
+    var isActive = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.42, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(hovering || isActive ? tint : Theme.Palette.inkSecondary)
+                .frame(width: size, height: size)
+                .background(Circle().fill(hovering || isActive ? Theme.Palette.row : .clear))
+                .overlay(Circle().strokeBorder(Theme.Palette.hairline))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}

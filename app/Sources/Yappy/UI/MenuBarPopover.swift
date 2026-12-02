@@ -7,6 +7,7 @@ struct MenuBarPopover: View {
     let state: AppState
     @Bindable var store: PreferencesStore
     let navigation: Navigation
+    let history: HistoryController
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -19,7 +20,7 @@ struct MenuBarPopover: View {
             }
             .popoverCard()
             PermissionsSection()
-            HistorySection(history: Array(state.history.prefix(5)))
+            HistorySection(items: Array(state.history.prefix(5)), history: history)
             Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
             HStack(spacing: Theme.Spacing.m) {
                 PillButton("Open Yappy", kind: .primary) { open(.home) }
@@ -207,12 +208,13 @@ private struct PermissionsSection: View {
 
 
 private struct HistorySection: View {
-    let history: [AppState.Dictation]
+    let items: [AppState.Dictation]
+    let history: HistoryController
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             MetricEyebrow("Recent")
-            if history.isEmpty {
+            if items.isEmpty {
                 Text("Hold the hotkey, speak, let go.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Palette.inkSecondary)
@@ -221,23 +223,29 @@ private struct HistorySection: View {
                     .popoverCard()
             } else {
                 VStack(spacing: 0) {
-                    ForEach(history) { item in
-                        HistoryRow(item: item)
-                        if item.id != history.last?.id { Divider().overlay(Theme.Palette.hairline).padding(.leading, Theme.Spacing.m) }
+                    ForEach(items) { item in
+                        HistoryRow(item: item, history: history)
+                        if item.id != items.last?.id {
+                            Rectangle().fill(Theme.Palette.hairline).frame(height: 1).padding(.leading, 34)
+                        }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 .popoverCard()
             }
         }
-        .animation(Theme.Motion.enter, value: history)
+        .animation(Theme.Motion.enter, value: items)
     }
 }
 
+/// Click anywhere to copy; hover for play, copy and delete.
 private struct HistoryRow: View {
     let item: AppState.Dictation
+    let history: HistoryController
+    @State private var hovering = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Spacing.s) {
             Image(systemName: item.isCommand ? "command" : "text.cursor")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(item.isCommand ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.inkSecondary))
@@ -246,16 +254,17 @@ private struct HistoryRow: View {
                 .font(Theme.Typography.body)
                 .lineLimit(2)
                 .truncationMode(.tail)
-                .textSelection(.enabled)
-            Spacer(minLength: Theme.Spacing.s)
-            Text("\(item.commitMs) ms")
-                .font(Theme.Typography.metric)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .help("Release to text in the app")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HistoryRowTrailing(item: item, history: history, hovering: hovering, size: 22)
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
+        .frame(minHeight: 38)
+        .background(hovering && item.canCopy ? Theme.Palette.wash : .clear)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { history.copy(item) }
+        .help(item.canCopy ? "Click to copy" : "")
+        .accessibilityAddTraits(item.canCopy ? .isButton : [])
     }
 }
-
-

@@ -22,14 +22,22 @@ final class AppState {
     }
 
     struct Dictation: Identifiable, Equatable {
-        let id = UUID()
-        let text: String  // what was typed, or the command that ran
+        var id = UUID()  // also names its audio clip
+        var text: String  // what was typed, or the command that ran
+        /// The dictated words alone, without command summaries: what Copy takes.
+        var typed = ""
         let isCommand: Bool
         let commitMs: Int  // audio stop -> text in the app
         var app: String?  // where it went
         var bundleID: String?
         var words = 0  // dictated words (commands don't count)
+        /// Its audio is in the clip store.
+        var hasClip = false
         let at = Date()
+
+        /// What Copy puts on the clipboard; empty for commands that typed nothing.
+        var copyText: String { typed.isEmpty && !isCommand ? text : typed }
+        var canCopy: Bool { !copyText.isEmpty }
     }
 
     private(set) var phase: Phase = .idle
@@ -84,6 +92,19 @@ final class AppState {
     func record(_ dictation: Dictation) {
         history.insert(dictation, at: 0)
         if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+        // The clip store keeps only the newest clips.
+        for index in history.indices.dropFirst(ClipStore.limit) where history[index].hasClip {
+            history[index].hasClip = false
+        }
+    }
+
+    func removeDictation(_ id: Dictation.ID) {
+        history.removeAll { $0.id == id }
+    }
+
+    /// The clips were cleared: nothing left to play.
+    func forgetClips() {
+        for index in history.indices where history[index].hasClip { history[index].hasClip = false }
     }
 }
 

@@ -176,30 +176,6 @@ private struct ActionPill: View {
 }
 
 /// A quiet round icon button for row actions.
-private struct RowIconButton: View {
-    let symbol: String
-    let help: String
-    var tint = Theme.Palette.inkSecondary
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovering ? tint : Theme.Palette.inkSecondary)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(hovering ? Theme.Palette.row : .clear))
-                .overlay(Circle().strokeBorder(Theme.Palette.hairline))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
 private struct BuiltInRow: View {
     let phrase: String
     let detail: String

@@ -23,7 +23,8 @@ struct YappyApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarPopover(state: delegate.state, store: delegate.store, navigation: delegate.navigation)
+            MenuBarPopover(state: delegate.state, store: delegate.store, navigation: delegate.navigation,
+                           history: delegate.history)
         } label: {
             MenuBarIcon(phase: delegate.state.phase, navigation: delegate.navigation)
         }
@@ -53,7 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = PreferencesStore()
     let navigation = Navigation()
     let stats = StatsStore()
-    lazy var controller = DictationController(state: state, store: store, stats: stats)
+    let clips = ClipStore()
+    lazy var controller = DictationController(state: state, store: store, stats: stats, clips: clips)
+    lazy var history = HistoryController(state: state, clips: clips)
     private var pill: FloatingPillController?
     private var answer: AnswerHUDController?
 
@@ -91,6 +94,7 @@ private extension View {
     /// The shared models every window reads.
     func environment(_ delegate: AppDelegate) -> some View {
         environment(delegate.state).environment(delegate.store).environment(delegate.navigation).environment(delegate.stats)
+            .environment(delegate.history)
     }
 }
 

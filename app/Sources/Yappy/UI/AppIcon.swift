@@ -36,7 +36,7 @@ enum AppIcon {
     /// The 16 pt menu bar icon: a heavier mark as a template, so macOS tints it for the menu bar.
     @MainActor
     static let menuBarTemplate: NSImage = {
-        let mark = YWaveShape(weight: 14, gap: 5, node: 6.5).path(in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        let mark = YWaveShape(weight: 15).path(in: CGRect(x: 0, y: 0, width: 16, height: 16))
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.addPath(mark.cgPath)

@@ -117,29 +117,89 @@ private struct CommandRow: View {
                 .foregroundStyle(command.isEnabled ? Theme.Palette.ink : Theme.Palette.inkSecondary)
             Image(systemName: "arrow.right")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Theme.Palette.inkSecondary)
-            Label(command.action.summary, systemImage: command.action.kind.symbol)
+                .foregroundStyle(Theme.Palette.inkTertiary)
+            ActionPill(action: command.action)
+            Text(command.action.summary)
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.Palette.inkSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: Theme.Spacing.m)
             HStack(spacing: Theme.Spacing.xs) {
-                Button(action: onEdit) { Image(systemName: "pencil") }.help("Edit")
-                Button(action: onDelete) { Image(systemName: "trash") }.help("Delete")
+                RowIconButton(symbol: "pencil", help: "Edit", action: onEdit)
+                RowIconButton(symbol: "trash", help: "Delete", tint: Theme.Palette.live, action: onDelete)
             }
-            .buttonStyle(.borderless)
             .opacity(hovering ? 1 : 0)
+            .offset(x: hovering ? 0 : 6)
         }
+        .opacity(command.isEnabled ? 1 : 0.7)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.m)
+        .background(hovering ? Theme.Palette.wash : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .animation(Theme.Motion.fade, value: hovering)
         .onTapGesture(count: 2, perform: onEdit)
         .contextMenu {
             Button("Edit…", action: onEdit)
             Button("Delete", role: .destructive, action: onDelete)
         }
+    }
+}
+
+/// What kind of thing a command does, as a small tinted pill: App, Link, Shortcut or Snippet.
+private struct ActionPill: View {
+    let action: CustomAction
+
+    var body: some View {
+        Label(title, systemImage: action.kind.symbol)
+            .labelStyle(PillLabelStyle())
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Theme.Palette.accent)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(Capsule().fill(Theme.Palette.accentSoft))
+            .fixedSize()
+    }
+
+    private var title: String {
+        switch action {
+        case .shortcut: "Shortcut"
+        case .text: "Snippet"
+        case .open(let target): target.contains("://") || (target.contains(".") && !target.hasSuffix(".app") && !target.hasPrefix("/"))
+            ? "Link" : "App"
+        }
+    }
+
+    private struct PillLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 4) { configuration.icon.imageScale(.small); configuration.title }
+        }
+    }
+}
+
+/// A quiet round icon button for row actions.
+private struct RowIconButton: View {
+    let symbol: String
+    let help: String
+    var tint = Theme.Palette.inkSecondary
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovering ? tint : Theme.Palette.inkSecondary)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(hovering ? Theme.Palette.row : .clear))
+                .overlay(Circle().strokeBorder(Theme.Palette.hairline))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

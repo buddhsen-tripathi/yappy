@@ -51,4 +51,4 @@ codesign --verify --strict "$BUNDLE"
 [[ "$LAUNCH" == 1 ]] || { echo "✓ built $BUNDLE"; exit 0; }
 pkill -x Yappy 2>/dev/null && sleep 0.5 || true
 open "$BUNDLE"
-echo "✓ Yappy is in the menu bar. Hold Y, speak, let go (a quick tap still types y)."
+echo "✓ Yappy is in the menu bar. Hold Left ⌥, speak, let go."

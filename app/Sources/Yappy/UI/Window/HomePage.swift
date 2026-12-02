@@ -196,7 +196,7 @@ private struct ShortcutCard: View {
                 MetricEyebrow("Push to talk")
                 HStack(spacing: Theme.Spacing.m) {
                     Keycap(label: store.prefs.hotkey.label)
-                    Text(store.prefs.hotkeyMode == .hold ? "Hold, speak,\nlet go." : "Tap to start,\ntap to finish.")
+                    Text(store.prefs.hotkeyGesture)
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                 }

@@ -101,7 +101,7 @@ private struct GeneralSettings: View {
     var body: some View {
         @Bindable var store = store
         SettingsGroup {
-            SettingsRow("Shortcut", subtitle: shortcutSubtitle) {
+            SettingsRow("Shortcut", subtitle: store.prefs.hotkeyEnabled ? store.prefs.hotkeyDetail : "Push to talk is off.") {
                 PillButton("Change") { editingShortcut = true }
                     .popover(isPresented: $editingShortcut, arrowEdge: .bottom) { ShortcutEditor() }
             }
@@ -131,13 +131,6 @@ private struct GeneralSettings: View {
         .onAppear { devices = AudioDevices.inputs() }
     }
 
-    private var shortcutSubtitle: String {
-        guard store.prefs.hotkeyEnabled else { return "Push to talk is off." }
-        return store.prefs.hotkeyMode == .hold
-            ? "Hold \(store.prefs.hotkey.label) and speak."
-            : "Tap \(store.prefs.hotkey.label) to start, again to finish. Esc cancels."
-    }
-
     private var microphoneName: String {
         if let uid = store.prefs.microphoneUID {
             return devices.first { $0.uid == uid }?.name ?? "Disconnected device"
@@ -159,13 +152,17 @@ private struct ShortcutEditor: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            MetricEyebrow("Mode")
-            Picker("Mode", selection: $store.prefs.hotkeyMode) {
-                ForEach(Preferences.HotkeyMode.allCases) { Text($0.label).tag($0) }
+            Toggle(isOn: $store.prefs.tapForHandsFree) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tap for hands-free")
+                    Text("Tap to start, tap again to finish. Esc cancels.")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Theme.Palette.inkSecondary)
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            Toggle("Push to talk enabled", isOn: $store.prefs.hotkeyEnabled)
+            .toggleStyle(.switch)
+            Toggle("Push to talk", isOn: $store.prefs.hotkeyEnabled)
+                .toggleStyle(.switch)
             Text(note)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Palette.inkSecondary)

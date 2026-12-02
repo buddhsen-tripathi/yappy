@@ -4,16 +4,6 @@ import Observation
 /// Everything the user configures. Decoding fills missing keys with defaults, so files written by
 /// older versions keep loading as fields are added.
 struct Preferences: Codable, Equatable, Sendable {
-    enum HotkeyMode: String, Codable, CaseIterable, Identifiable, Sendable {
-        /// Hold to talk, release to type.
-        case hold
-        /// Tap to start, tap again to type; holding still works as hold-to-talk.
-        case toggle
-
-        var id: String { rawValue }
-        var label: String { self == .hold ? "Hold to talk" : "Tap to toggle" }
-    }
-
     /// How hard vocabulary terms are pushed during decoding.
     enum BoostStrength: String, Codable, CaseIterable, Identifiable, Sendable {
         case gentle, normal, strong
@@ -45,7 +35,9 @@ struct Preferences: Codable, Equatable, Sendable {
     var hasOnboarded = false
     var hotkey = HotkeyMonitor.Trigger.leftOption
     var hotkeyEnabled = true
-    var hotkeyMode = HotkeyMode.hold
+    /// Hold always talks; with this on, a quick tap also starts hands-free listening until the next
+    /// tap (Esc cancels). Off, quick taps are ignored as accidents.
+    var tapForHandsFree = true
     /// Core Audio UID of the chosen input; nil follows the system default.
     var microphoneUID: String?
     var playSounds = true
@@ -75,7 +67,9 @@ struct Preferences: Codable, Equatable, Sendable {
         hasOnboarded = try c.decodeIfPresent(Bool.self, forKey: .hasOnboarded) ?? d.hasOnboarded
         hotkey = (try? c.decodeIfPresent(HotkeyMonitor.Trigger.self, forKey: .hotkey)) ?? d.hotkey
         hotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .hotkeyEnabled) ?? d.hotkeyEnabled
-        hotkeyMode = (try? c.decodeIfPresent(HotkeyMode.self, forKey: .hotkeyMode)) ?? d.hotkeyMode
+        // The old `hotkeyMode` (hold / toggle) is dropped: every file stored "hold" by default, and
+        // hold + tap is now the default for everyone.
+        tapForHandsFree = try c.decodeIfPresent(Bool.self, forKey: .tapForHandsFree) ?? d.tapForHandsFree
         microphoneUID = try c.decodeIfPresent(String.self, forKey: .microphoneUID)
         playSounds = try c.decodeIfPresent(Bool.self, forKey: .playSounds) ?? d.playSounds
         muteWhileDictating = try c.decodeIfPresent(Bool.self, forKey: .muteWhileDictating) ?? d.muteWhileDictating
@@ -91,9 +85,17 @@ struct Preferences: Codable, Equatable, Sendable {
         commands = try c.decodeIfPresent([CustomCommand].self, forKey: .commands) ?? d.commands
     }
 
-    /// "Hold Left ⌥ to talk" / "Tap Left ⌥ to talk".
-    var hotkeyInstruction: String {
-        "\(hotkeyMode == .hold ? "Hold" : "Tap") \(hotkey.label) to talk"
+    /// "Hold Left ⌥ to talk": holding works in either mode.
+    var hotkeyInstruction: String { "Hold \(hotkey.label) to talk" }
+
+    /// "Hold or tap" / "Hold to talk", next to the key.
+    var hotkeyGesture: String { tapForHandsFree ? "Hold or tap" : "Hold to talk" }
+
+    /// The whole gesture in one sentence, for Settings.
+    var hotkeyDetail: String {
+        tapForHandsFree
+            ? "Hold \(hotkey.label) and speak, or tap it for hands-free."
+            : "Hold \(hotkey.label) and speak. Quick taps are ignored."
     }
 
     /// What the speech engine boosts: enabled vocabulary plus enabled command phrases.

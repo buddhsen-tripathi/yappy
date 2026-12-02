@@ -62,11 +62,14 @@ struct OnboardingView: View {
                     Picker("Key", selection: $store.prefs.hotkey) {
                         ForEach(HotkeyMonitor.Trigger.allCases) { Text($0.label).tag($0) }
                     }
-                    Picker("Mode", selection: $store.prefs.hotkeyMode) {
-                        ForEach(Preferences.HotkeyMode.allCases) { Text($0.label).tag($0) }
-                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Toggle("Tap for hands-free", isOn: $store.prefs.tapForHandsFree)
+                        .toggleStyle(.switch)
+                    Text(store.prefs.hotkeyDetail)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Theme.Palette.inkSecondary)
                 }
-                .pickerStyle(.segmented)
                 .frame(width: 320)
             }
         case .tryIt:

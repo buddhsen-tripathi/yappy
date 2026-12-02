@@ -3,7 +3,8 @@ import AppKit
 /// Push-to-talk on a lone modifier key: press starts capture, release commits.
 ///
 /// Holding the key together with any other key or modifier (Option-e for "é", Fn-arrows ...)
-/// cancels instead, so the key keeps its normal job. Very short taps are ignored.
+/// cancels instead, so the key keeps its normal job. Releases under `minimumHold` are reported
+/// as taps, which the controller turns into hands-free listening or ignores.
 /// Global key monitoring needs the Accessibility permission.
 @MainActor
 final class HotkeyMonitor {

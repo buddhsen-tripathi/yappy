@@ -126,7 +126,8 @@ final class DictationController {
 
     // MARK: Hotkey
 
-    private var isToggleMode: Bool { store.prefs.hotkeyMode == .toggle }
+    /// Smart hold + tap: a hold talks until release; a quick tap locks listening until the next tap.
+    private var isToggleMode: Bool { store.prefs.tapForHandsFree }
 
     private func hotkeyPressed() {
         guard !state.isRecordingShortcut else { return }
@@ -143,13 +144,19 @@ final class DictationController {
             return commit()
         }
         guard state.phase == .listening else { return }
-        if !wasTap {
-            commit()
-        } else if isToggleMode {
-            state.isHandsFree = true  // keep listening until the next tap
-        } else {
-            cancel()  // an accidental tap
+        switch Self.releaseOutcome(wasTap: wasTap, tapForHandsFree: isToggleMode) {
+        case .commit: commit()
+        case .handsFree: state.isHandsFree = true  // keep listening until the next tap
+        case .ignore: cancel()  // an accidental tap
         }
+    }
+
+    enum ReleaseOutcome: Equatable { case commit, handsFree, ignore }
+
+    /// What letting go of the key means: a hold always types; a tap locks hands-free, or is an accident.
+    nonisolated static func releaseOutcome(wasTap: Bool, tapForHandsFree: Bool) -> ReleaseOutcome {
+        guard wasTap else { return .commit }
+        return tapForHandsFree ? .handsFree : .ignore
     }
 
     private func hotkeyCancelled() {

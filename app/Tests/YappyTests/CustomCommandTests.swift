@@ -122,7 +122,7 @@ struct PreferencesTests {
         let url = tempURL()
         let store = PreferencesStore(url: url)
         store.prefs.hotkey = .rightOption
-        store.prefs.hotkeyMode = .toggle
+        store.prefs.tapForHandsFree = false
         store.prefs.vocabulary = [.init(text: "Logos")]
         store.prefs.commands = [CustomCommand(phrase: "send it", action: .shortcut(KeyCombo(keyCode: 36, modifiers: 1 << 20, display: "⌘↩")))]
         store.save()
@@ -150,9 +150,28 @@ struct PreferencesTests {
 
     @Test func instructionFollowsKeyAndMode() {
         var prefs = Preferences()
+        #expect(prefs.tapForHandsFree)
         #expect(prefs.hotkeyInstruction == "Hold Left ⌥ to talk")
-        prefs.hotkeyMode = .toggle
+        #expect(prefs.hotkeyGesture == "Hold or tap")
+        #expect(prefs.hotkeyDetail == "Hold Left ⌥ and speak, or tap it for hands-free.")
+        prefs.tapForHandsFree = false
         prefs.hotkey = .fn
-        #expect(prefs.hotkeyInstruction == "Tap fn to talk")
+        #expect(prefs.hotkeyInstruction == "Hold fn to talk")
+        #expect(prefs.hotkeyGesture == "Hold to talk")
+    }
+
+    @Test func oldHoldModeMovesToHoldAndTap() throws {
+        let old = try JSONDecoder().decode(Preferences.self, from: Data(#"{"hotkeyMode": "hold"}"#.utf8))
+        #expect(old.tapForHandsFree)
+        let off = try JSONDecoder().decode(Preferences.self, from: Data(#"{"tapForHandsFree": false}"#.utf8))
+        #expect(!off.tapForHandsFree)
+    }
+
+    @Test func releaseMeansTypeLockOrIgnore() {
+        #expect(DictationController.releaseOutcome(wasTap: false, tapForHandsFree: true) == .commit)
+        #expect(DictationController.releaseOutcome(wasTap: false, tapForHandsFree: false) == .commit)
+        #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: true) == .handsFree)
+        #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: false) == .ignore)
+        #expect(HotkeyMonitor.minimumHold == .milliseconds(180))
     }
 }

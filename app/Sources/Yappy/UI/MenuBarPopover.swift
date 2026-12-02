@@ -237,7 +237,7 @@ private struct HotkeySection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 150)
+                .frame(width: 190)
                 .disabled(!state.hotkeyEnabled)
                 Spacer()
                 Toggle("Enabled", isOn: $state.hotkeyEnabled)
@@ -246,7 +246,11 @@ private struct HotkeySection: View {
                     .labelsHidden()
                     .tint(Theme.Palette.ember)
             }
-            if state.hotkey == .fn {
+            if state.hotkey == .y {
+                Text("Hold Y to talk. A quick tap still types y.")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+            } else if state.hotkey == .fn {
                 Text("Set System Settings › Keyboard › “Press 🌐 key to” to Do Nothing.")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Palette.inkSecondary)

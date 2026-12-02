@@ -1,18 +1,32 @@
 import AppKit
 
-/// Push-to-talk on a lone modifier key: press starts capture, release commits.
+/// Push-to-talk: press starts capture, release commits.
 ///
-/// Holding the key together with any other key or modifier (Option-e for "é", Fn-arrows ...)
-/// cancels instead, so the key keeps its normal job. Very short taps are ignored.
+/// On a lone modifier key, holding it together with any other key or modifier (Option-e for "é",
+/// Fn-arrows ...) cancels instead, so the key keeps its normal job, and very short taps are ignored.
+/// A letter key (Y) goes through `KeyHoldTap`: a tap types the letter, a hold talks.
 /// Global key monitoring needs the Accessibility permission.
 @MainActor
 final class HotkeyMonitor {
     enum Trigger: String, CaseIterable, Identifiable, Sendable {
-        case rightOption, fn
+        case y, rightOption, fn
 
         var id: String { rawValue }
-        var label: String { self == .rightOption ? "Right ⌥" : "fn" }
-        var keyCode: UInt16 { self == .rightOption ? 61 : 63 }  // kVK_RightOption, kVK_Function
+        var label: String {
+            switch self {
+            case .y: "Y"
+            case .rightOption: "Right ⌥"
+            case .fn: "fn"
+            }
+        }
+        var keyCode: UInt16 {
+            switch self {
+            case .y: 16  // kVK_ANSI_Y
+            case .rightOption: 61  // kVK_RightOption
+            case .fn: 63  // kVK_Function
+            }
+        }
+        var isModifier: Bool { self != .y }
 
         /// Device-dependent flag bit for this physical key (IOLLEvent.h).
         fileprivate var deviceMask: UInt { self == .rightOption ? 0x40 : 0x80_0000 }  // NX_DEVICERALTKEYMASK, NX_SECONDARYFNMASK
@@ -26,15 +40,23 @@ final class HotkeyMonitor {
     var onRelease: (() -> Void)?
     var onCancel: (() -> Void)?
 
-    private(set) var trigger: Trigger = .rightOption
+    private(set) var trigger: Trigger = .y
     private var monitors: [Any] = []
+    private var keyTap: KeyHoldTap?
     private var pressedAt: ContinuousClock.Instant?
-
-    var isActive: Bool { !monitors.isEmpty }
 
     func start(_ trigger: Trigger) {
         stop()
         self.trigger = trigger
+        guard trigger.isModifier else {
+            let tap = KeyHoldTap(keyCode: trigger.keyCode)
+            tap.onPress = { [weak self] in self?.onPress?() }
+            tap.onRelease = { [weak self] in self?.onRelease?() }
+            tap.onCancel = { [weak self] in self?.onCancel?() }
+            tap.start()
+            keyTap = tap
+            return
+        }
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
@@ -48,6 +70,8 @@ final class HotkeyMonitor {
     func stop() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        keyTap?.stop()
+        keyTap = nil
         pressedAt = nil
     }
 

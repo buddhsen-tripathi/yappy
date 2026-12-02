@@ -48,7 +48,7 @@ final class AppState {
 
     init() {
         hotkeyEnabled = UserDefaults.standard.object(forKey: "hotkeyEnabled") as? Bool ?? true
-        hotkey = UserDefaults.standard.string(forKey: "hotkey").flatMap(HotkeyMonitor.Trigger.init) ?? .rightOption
+        hotkey = UserDefaults.standard.string(forKey: "hotkey").flatMap(HotkeyMonitor.Trigger.init) ?? .y
     }
 
     var isModelReady: Bool {

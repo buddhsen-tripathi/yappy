@@ -8,7 +8,7 @@ struct CommandsPage: View {
 
     var body: some View {
         @Bindable var store = store
-        PageScaffold("Commands", subtitle: "Say a phrase, Yappy acts: press a shortcut, type a snippet, or open something.") {
+        PageScaffold("Commands", subtitle: "Voice shortcuts and actions.") {
             Button { editing = EditorItem(command: CustomCommand(phrase: "", action: .shortcut(KeyCombo(keyCode: 0, modifiers: 0, display: ""))), isNew: true) } label: {
                 Label("New command", systemImage: "plus")
             }
@@ -41,9 +41,6 @@ struct CommandsPage: View {
                         }
                     }
                 }
-                Text("Say a command on its own, at the end of a sentence after a short pause, or after “Yappy”.")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
@@ -81,9 +78,9 @@ struct CommandsPage: View {
         ("new paragraph", "Leaves a blank line.", "paragraphsign"),
         ("scratch that", "Deletes your last dictation.", "delete.backward"),
         ("undo", "Presses ⌘Z.", "arrow.uturn.backward"),
-        ("Yappy, search …", "Opens the assistant card with your query.", "magnifyingglass"),
-        ("Yappy, make it …", "Rewrite instructions for the assistant.", "wand.and.stars"),
-        ("Yappy, <any question>", "Ask the assistant.", "sparkles"),
+        ("Yappy, search …", "Searches for it.", "magnifyingglass"),
+        ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),
+        ("Yappy, <any question>", "Asks the assistant.", "sparkles"),
     ]
 }
 

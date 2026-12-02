@@ -1,47 +1,48 @@
 import AppKit
 import SwiftUI
 
-/// A greeting, this session's dictations, and the numbers at a glance.
+/// A greeting, this session's dictations, and the numbers that matter.
 struct HomePage: View {
     @Environment(AppState.self) private var state
     @Environment(PreferencesStore.self) private var store
     @Environment(StatsStore.self) private var stats
 
     var body: some View {
-        PageScaffold(Self.greeting(), subtitle: "\(store.prefs.hotkeyInstruction) in any app. Everything runs on this Mac.") {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    MetricEyebrow("This session")
-                    if state.history.isEmpty {
-                        BentoCard {
-                            EmptyState(symbol: "waveform", title: "Nothing yet",
-                                       message: "\(store.prefs.hotkeyInstruction), speak, and let go. Your dictations show up here with how long they took.")
-                        }
-                    } else {
-                        BentoCard(padding: 0) {
-                            VStack(spacing: 0) {
-                                ForEach(state.history) { item in
-                                    SessionRow(item: item)
-                                    if item.id != state.history.last?.id {
-                                        Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
+        PageScaffold(Self.greeting()) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                MetricEyebrow("This session")
+                HStack(alignment: .top, spacing: 20) {
+                    Group {
+                        if state.history.isEmpty {
+                            BentoCard {
+                                EmptyState(symbol: "waveform", title: "Nothing yet",
+                                           message: "\(store.prefs.hotkeyInstruction). Dictations appear here.")
+                            }
+                        } else {
+                            BentoCard(padding: 0) {
+                                VStack(spacing: 0) {
+                                    ForEach(state.history) { item in
+                                        SessionRow(item: item)
+                                        if item.id != state.history.last?.id {
+                                            Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                // Cards hug their content and sit at the top: the list beside them can be any length.
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    MetricEyebrow("At a glance")
-                    AtAGlanceCard(summary: stats.summary)
-                    ShortcutCard()
-                    ModelCard()
+                    // Cards hug their content and sit at the top: the list beside them can be any length.
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        StatsCard(summary: stats.summary)
+                        ShortcutCard()
+                        StatusLine()
+                    }
+                    .frame(width: 280)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(width: 260)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { stats.refresh() }
@@ -141,7 +142,7 @@ private struct AppGlyph: View {
     }
 }
 
-private struct AtAGlanceCard: View {
+private struct StatsCard: View {
     let summary: StatsSummary
     @Environment(Navigation.self) private var navigation
 
@@ -185,50 +186,60 @@ private struct AtAGlanceCard: View {
     }
 }
 
-/// The push-to-talk key as a keycap, with a way to change it.
+/// The push-to-talk key, how to use it, and a way to change it, on one line.
 private struct ShortcutCard: View {
     @Environment(PreferencesStore.self) private var store
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        BentoCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                MetricEyebrow("Push to talk")
-                HStack(spacing: Theme.Spacing.m) {
-                    Keycap(label: store.prefs.hotkey.label)
-                    Text(store.prefs.hotkeyGesture)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Palette.inkSecondary)
-                }
+        BentoCard(padding: 14) {
+            HStack(spacing: Theme.Spacing.s) {
+                Keycap(label: store.prefs.hotkey.label)
+                Text(store.prefs.hotkeyEnabled ? store.prefs.hotkeyGesture : "Off")
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer(minLength: 0)
                 PillButton("Change") { navigation.openSettings(.general) }
             }
         }
     }
 }
 
-/// Which model is listening, and the promise that it all stays here.
-private struct ModelCard: View {
+/// One quiet line under the cards: the model's state and Yappy's memory.
+private struct StatusLine: View {
     @Environment(AppState.self) private var state
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        BentoCard(padding: 0) {
-            Button { navigation.openSettings(.localContext) } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    ModelStatusLine(model: state.model)
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.fill").foregroundStyle(Theme.Palette.accent)
-                        Text(state.memoryMB > 0 ? "On-device · \(state.memoryMB) MB" : "On-device")
-                    }
-                    .font(Theme.Typography.caption.weight(.semibold))
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        Button { navigation.openSettings(.localContext) } label: {
+            HStack(spacing: Theme.Spacing.s) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(text).lineLimit(1).truncationMode(.tail)
             }
-            .buttonStyle(.plain)
-            .help("Model settings")
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Palette.inkTertiary)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Model settings")
+    }
+
+    private var text: String {
+        switch state.model {
+        case .loading(let what): what
+        case .ready: state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
+        case .failed: "Model unavailable"
+        }
+    }
+
+    private var color: Color {
+        switch state.model {
+        case .loading: Theme.Palette.warning
+        case .ready: Theme.Palette.success
+        case .failed: Theme.Palette.live
         }
     }
 }
@@ -238,9 +249,9 @@ struct Keycap: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 15, weight: .medium))
-            .padding(.horizontal, 14)
-            .frame(minWidth: 52, minHeight: 44)
+            .font(.system(size: 13, weight: .medium))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 40, minHeight: 30)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.Palette.row))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.Palette.hairline))
             .overlay(alignment: .bottom) {

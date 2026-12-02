@@ -9,7 +9,7 @@ struct VocabularyPage: View {
 
     var body: some View {
         @Bindable var store = store
-        PageScaffold("Vocabulary", subtitle: "Names, products and jargon Yappy should listen for. Changes apply to your next dictation.") {
+        PageScaffold("Vocabulary", subtitle: "Custom names and terms.") {
             BentoCard(padding: Theme.Spacing.m) {
                 HStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "plus.circle.fill")

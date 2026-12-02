@@ -139,6 +139,8 @@ struct PillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .lineLimit(1)
+            .fixedSize()
             .font(large ? Theme.Typography.title : Theme.Typography.caption.weight(.semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, large ? 20 : 14)

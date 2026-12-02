@@ -138,12 +138,12 @@ struct ModelStatusLine: View {
 /// Serif title, subtitle and scrolling content at a readable width.
 struct PageScaffold<Content: View, Accessory: View>: View {
     let title: String
-    let subtitle: String
+    let subtitle: String?
     var maxWidth: CGFloat
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
 
-    init(_ title: String, subtitle: String, maxWidth: CGFloat = Theme.Size.pageMaxWidth,
+    init(_ title: String, subtitle: String? = nil, maxWidth: CGFloat = Theme.Size.pageMaxWidth,
          @ViewBuilder accessory: () -> Accessory = { EmptyView() }, @ViewBuilder content: () -> Content) {
         self.title = title
         self.subtitle = subtitle
@@ -158,10 +158,12 @@ struct PageScaffold<Content: View, Accessory: View>: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title).font(Theme.Typography.pageTitle)
-                        Text(subtitle)
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.Palette.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(Theme.Typography.body)
+                                .foregroundStyle(Theme.Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: Theme.Spacing.l)
                     accessory

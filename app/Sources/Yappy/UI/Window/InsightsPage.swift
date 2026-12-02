@@ -7,7 +7,7 @@ struct InsightsPage: View {
 
     var body: some View {
         let summary = stats.summary
-        PageScaffold("Insights", subtitle: "Counted on this Mac. Yappy keeps numbers, never what you said.") {
+        PageScaffold("Insights") {
             Label("On-device", systemImage: "lock.fill")
                 .font(Theme.Typography.caption.weight(.semibold))
                 .foregroundStyle(Theme.Palette.inkSecondary)
@@ -82,7 +82,6 @@ private struct LatencyCard: View {
                 Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
                 Fact(symbol: "command", text: "\(summary.commandsRun.counted("command")) run")
                 Fact(symbol: "waveform", text: summary.dictations.counted("dictation"))
-                Fact(symbol: "lock.fill", text: "100% On-Device", accent: true)
             }
         }
     }

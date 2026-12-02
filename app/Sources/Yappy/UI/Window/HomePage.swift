@@ -31,13 +31,17 @@ struct HomePage: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
 
-                VStack(spacing: Theme.Spacing.l) {
+                // Cards hug their content and sit at the top: the list beside them can be any length.
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    MetricEyebrow("At a glance")
                     AtAGlanceCard(summary: stats.summary)
                     ShortcutCard()
+                    ModelCard()
                 }
                 .frame(width: 260)
-                .padding(.top, 22)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { stats.refresh() }
@@ -59,11 +63,13 @@ private struct SessionRow: View {
     @State private var copied = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.l) {
+        HStack(alignment: .top, spacing: Theme.Spacing.m) {
             Text(item.at.formatted(date: .omitted, time: .shortened))
                 .font(Theme.Typography.metric)
                 .foregroundStyle(Theme.Palette.inkSecondary)
                 .frame(width: 58, alignment: .leading)
+                .padding(.top, 2)
+            AppGlyph(bundleID: item.bundleID)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.text)
                     .font(Theme.Typography.body)
@@ -75,26 +81,63 @@ private struct SessionRow: View {
                 }
             }
             Spacer(minLength: Theme.Spacing.m)
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.text, forType: .string)
-                copied = true
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+            ZStack(alignment: .trailing) {
+                Text("\(item.commitMs) ms")
+                    .font(Theme.Typography.metric)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+                    .help("Key released → text in the app")
+                    .opacity(hovering && canCopy ? 0 : 1)
+                if canCopy {
+                    Button(action: copy) {
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(Theme.Typography.caption.weight(.semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(copied ? Theme.Palette.accent : Theme.Palette.ink)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(Capsule().fill(Theme.Palette.row))
+                            .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(hovering ? 1 : 0)
+                    .scaleEffect(hovering ? 1 : 0.92)
+                    .help("Copy this dictation")
+                }
             }
-            .buttonStyle(.borderless)
-            .opacity(hovering || copied ? 1 : 0)
-            .help("Copy")
-            Text("\(item.commitMs) ms")
-                .font(Theme.Typography.metric)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .help("Key released → text in the app")
+            .animation(Theme.Motion.fade, value: hovering)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .background(hovering ? Theme.Palette.wash : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0; if !$0 { copied = false } }
+    }
+
+    /// Commands that typed nothing ("↳ press enter") have nothing worth copying.
+    private var canCopy: Bool { !item.isCommand || item.words > 0 }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.text, forType: .string)
+        copied = true
+    }
+}
+
+/// The target app's icon, or a quiet placeholder when it's unknown.
+private struct AppGlyph: View {
+    let bundleID: String?
+
+    var body: some View {
+        Group {
+            if let icon = AppIcons.icon(bundleID: bundleID) {
+                Image(nsImage: icon).resizable().interpolation(.high)
+            } else {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Theme.Palette.row)
+                    .overlay(Image(systemName: "app.dashed").font(.system(size: 10)).foregroundStyle(Theme.Palette.inkTertiary))
+            }
+        }
+        .frame(width: 20, height: 20)
     }
 }
 
@@ -159,6 +202,33 @@ private struct ShortcutCard: View {
                 }
                 PillButton("Change") { navigation.openSettings(.general) }
             }
+        }
+    }
+}
+
+/// Which model is listening, and the promise that it all stays here.
+private struct ModelCard: View {
+    @Environment(AppState.self) private var state
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        BentoCard(padding: 0) {
+            Button { navigation.openSettings(.localContext) } label: {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    ModelStatusLine(model: state.model)
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill").foregroundStyle(Theme.Palette.accent)
+                        Text(state.memoryMB > 0 ? "On-device · \(state.memoryMB) MB" : "On-device")
+                    }
+                    .font(Theme.Typography.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Model settings")
         }
     }
 }

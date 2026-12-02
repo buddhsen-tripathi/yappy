@@ -27,6 +27,7 @@ final class AppState {
         let isCommand: Bool
         let commitMs: Int  // audio stop -> text in the app
         var app: String?  // where it went
+        var bundleID: String?
         var words = 0  // dictated words (commands don't count)
         let at = Date()
     }

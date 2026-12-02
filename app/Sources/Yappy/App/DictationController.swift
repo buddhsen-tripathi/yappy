@@ -350,7 +350,8 @@ final class DictationController {
         }
         let text = ([parsed.text].filter { !$0.isEmpty } + summary).joined(separator: " · ")
         let words = parsed.text.split(whereSeparator: \.isWhitespace).count
-        state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms, app: focus.appName, words: words))
+        state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms, app: focus.appName,
+                           bundleID: focus.bundleID, words: words))
         if store.prefs.keepStats {
             stats.add(DictationRecord(at: Date(), words: words, audioSeconds: audioSeconds, commitMs: ms,
                                       app: focus.appName, bundleID: focus.bundleID, isCommand: parsed.isCommand))

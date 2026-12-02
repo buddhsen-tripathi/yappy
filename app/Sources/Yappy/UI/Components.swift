@@ -111,6 +111,21 @@ struct EmptyState: View {
     }
 }
 
+/// App icons by bundle id, looked up once.
+@MainActor
+enum AppIcons {
+    private static var cache: [String: NSImage] = [:]
+
+    static func icon(bundleID: String?) -> NSImage? {
+        guard let bundleID else { return nil }
+        if let icon = cache[bundleID] { return icon }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: url.path(percentEncoded: false))
+        cache[bundleID] = icon
+        return icon
+    }
+}
+
 // MARK: Buttons
 
 /// Capsule buttons: `primary` is the one accent call to action, `secondary` sits quietly in rows,

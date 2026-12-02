@@ -51,7 +51,7 @@ enum CustomAction: Codable, Hashable, Sendable {
         }
     }
 
-    /// One line for lists: "⌘⇧K", "“buddhsen@…”", "notion.so".
+    /// One line for lists: "⌘⇧K", "“hello@…”", "notion.so".
     var summary: String {
         switch self {
         case .shortcut(let combo): combo.display

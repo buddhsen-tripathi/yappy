@@ -85,7 +85,7 @@ struct VocabularyPage: View {
         }
     }
 
-    /// "Logos, Kubernetes\nAmaan" → ["Logos", "Kubernetes", "Amaan"]
+    /// "Logos, Kubernetes\nPriya" → ["Logos", "Kubernetes", "Priya"]
     static func parse(_ text: String) -> [String] {
         text.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == ";" })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

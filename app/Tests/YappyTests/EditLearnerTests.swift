@@ -16,7 +16,7 @@ struct EditLearnerTests {
         #expect(fix("deploy it to cuban at ease today", "deploy it to Kubernetes today")
                 == Correction(heard: "cuban at ease", meant: "Kubernetes"))
         // Punctuation around the span stays out of the term.
-        #expect(fix("talk to a man.", "talk to Amaan.") == Correction(heard: "a man", meant: "Amaan"))
+        #expect(fix("talk to a mod.", "talk to Ahmad.") == Correction(heard: "a mod", meant: "Ahmad"))
         // Casing alone is worth learning.
         #expect(fix("open notion please", "open Notion please") == Correction(heard: "notion", meant: "Notion"))
     }
@@ -35,8 +35,8 @@ struct EditLearnerTests {
         #expect(L.correction(before: "Notes: ", after: "Notes: ship the Grok Bot build", inserted: "ship the grog port build")
                 == Correction(heard: "grog port", meant: "Grok Bot"))
         // Pasted in the middle of existing text.
-        #expect(L.correction(before: "Hi team, see you", after: "Hi team, ask Amaan see you", inserted: "ask a man")
-                == Correction(heard: "a man", meant: "Amaan"))
+        #expect(L.correction(before: "Hi team, see you", after: "Hi team, ask Ahmad see you", inserted: "ask a mod")
+                == Correction(heard: "a mod", meant: "Ahmad"))
         // Untouched paste.
         #expect(L.correction(before: "x ", after: "x hello world", inserted: "hello world") == nil)
         // Kept typing afterwards: not a fix.

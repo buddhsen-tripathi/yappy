@@ -2,7 +2,7 @@
 
 There are two kinds of commands.
 
-* Trailing commands need no trigger word, as in Wispr Flow. They count only at
+* Trailing commands need no trigger word. They count only at
   the very end of what was said, or as the whole thing, so "the new line of
   products" stays plain text. Examples: "send it to Sam, press enter",
   "new paragraph", "scratch that".

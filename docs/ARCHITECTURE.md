@@ -4,6 +4,15 @@ Yappy is private dictation for non-native English speakers on macOS, with voice
 commands built in. Everything runs on the Mac. After the first model download,
 it makes no network calls.
 
+The repository has two planes:
+
+- **Product (`app/`):** the native Swift 6 menu bar app, which ships.
+- **Lab (`src/yappy/`, `train/`):** Python for data, benchmarks, training and export of the speech model
+  `yappy-0.1-beta`. It never ships.
+
+The model is the only thing that crosses from the lab to the app: a CoreML bundle (`yappy-0.1-beta-coreml`)
+plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.md](MODEL_CARD.md).
+
 ## 1. Resource and latency limits (non-negotiable)
 
 | | limit | notes |
@@ -73,48 +82,110 @@ It never runs on plain dictation or fast-path commands, loads on demand, and is 
 **Context search:** Spotlight + SQLite FTS5 + sqlite-vec, with Apple NLContextualEmbedding or
 a ~45 MB embedder.
 
-## 3. Two planes
+## 3. The app (`app/`, shipped)
 
-- **Lab (this Python repo):** datasets, the speaker-disjoint benchmark, LoRA/SFT training,
-  export to CoreML/ONNX/MLX. Never shipped.
-- **Product (native Swift menu-bar app, built later):** hotkey → AVAudioEngine ring buffer →
-  VAD + streaming ASR with hotword biasing → command router:
-  - fast path: deterministic, pause-aware commands sent as CGEvent/AX key events
-  - dictation path: paste into the focused field
-  - smart path ("Yappy ..."): focus context (AX selection, clipboard) + local retrieval +
-    on-demand LLM shown in a floating panel
-  - a passive personalization loop: learn from the user's edits, then train a personal
-    LoRA adapter in the background (only while plugged in)
+A SwiftPM executable for macOS 15+ in Swift 6 language mode, SwiftUI + AppKit, no third-party
+dependencies.
 
-Python stays in the lab. The base model is now picked, but the app, RAG and LLM still get built in
-Swift, outside this repo.
+```
+hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ ParakeetCoreML (Neural Engine encoder,
+                                                                     TDT greedy + PhraseBooster in Swift)
+        │                                                                   │
+        └─ FocusContext (AX: app, window, caret) ◀────────── CommandRouter (trailing commands, "Yappy …",
+                                                                     custom commands)
+                                                                            │
+          TextInjector (clipboard-preserving ⌘V, key events) ◀──────────────┘
+```
 
-## 4. Accents and personalization
+- **`App/`**
+  - `DictationController` runs press → listen → transcribe → act and moves `AppState` through its
+    phases (idle, listening, transcribing, acting, answering, error).
+  - `PreferencesStore` and `StatsStore` are `@Observable` and persisted as JSON. Preference edits apply
+    live; vocabulary changes reweight the booster without reloading the model.
+  - `HistoryController` handles copy, replay, fix and delete on history rows.
+- **`Engine/`**
+  - `ModelBundle` finds the bundle: Settings, `YAPPY_MODEL_PATH`, inside the app, Application Support,
+    then `exports/`. In each place it tries `yappy-0.1-beta-coreml` first, then the earlier
+    `tier1_v1-coreml`.
+  - `ParakeetCoreML` and `PhraseBooster` are Swift ports of the lab's decoder and booster. They are
+    checked against Python fixtures (`tools/swift_fixtures.py`).
+  - `CommandRouter` and `Phonetics` mirror `src/yappy/commands.py`.
+- **`System/`**
+  - `HotkeyMonitor`: hold to talk, tap for hands-free.
+  - `TextInjector`: pastes, then restores the clipboard after 750 ms.
+  - `FocusContext`: if nothing is focused, the text stays on the clipboard instead of a ⌘V going
+    nowhere.
+  - `ClipStore`: the last 50 dictations as 16 kHz WAV, optional.
+  - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
+    heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
+- **`UI/`**: the floating pill, the menu bar popover, the main window (Home, Insights, Vocabulary,
+  Commands), Settings and onboarding.
 
-Target groups: Nigerian, Spanish, Arabic, Eastern European (+ native US/UK reference).
+Data on disk: `~/Library/Application Support/Yappy/`
+- `preferences.json`
+- `stats.json` (counts only)
+- `clips/`
+- `corrections.jsonl`
+- `Models/`
 
-- **Training mix** (`yappy.tier1`, runbook in `train/README.md`):
-  - Nigerian: AfriSpeech-200 (country NG).
-  - Spanish, Arabic and Eastern European: accent-filtered Common Voice and L2-ARCTIC.
-  - About 3.5k synthetic command clips: macOS voices that are not in the eval set, plus real accented
-    speech spliced with a TTS trailing command.
-  - 18% clean punctuated English replay: LibriSpeech-PC, plus Common Voice US/UK.
-- **Splits:** speaker-disjoint, enforced by the mix builder. L2-ARCTIC is also prompt-disjoint.
-- **Expanded held-out eval** (Arabic and Nigerian were thin in EdAcc):
-  - AfriSpeech NG test;
-  - L2-ARCTIC held-out Arabic speakers;
-  - held-out Common Voice speakers;
-  - VoxPopuli accented;
-  - Speech Accent Archive.
+Every item can be viewed and cleared from Settings › Privacy.
+
+Not built yet:
+- the local LLM behind "Yappy, …" answers (the card shows what was understood and its context)
+- streaming commits
+- the personal adapter
+
+## 4. Lab: `yappy-0.1-beta` (data, training, export, benchmarks)
+
+Target groups: Nigerian, Spanish, Arabic, Eastern European, plus native US/UK and conversational
+speech as references.
+
+- **Licences decide what trains a release.**
+  - `sources.LICENSES` records the licence of every source.
+  - `python -m yappy.tier1 mix --commercial-only` keeps only CC0 1.0 and CC BY 4.0 rows, in train, dev
+    and eval alike. It refuses AfriSpeech-200, L2-ARCTIC, the Speech Accent Archive and the macOS-TTS
+    command clips.
+  - Each source's licence and refused row count go into `mix_report.json`.
+- **Training mix for `yappy-0.1-beta`** (`yappy.tier1`, runbook in `train/README.md`):
+  - Accent-filtered Common Voice (CC0) and VoxPopuli `en_accented` (CC0) for the accent groups.
+  - AMI Meetings, `ihm` close-talk headsets (CC BY 4.0), as a conversational group (40 h by default).
+    Fillers are removed from the targets.
+  - Casing and punctuation are projected from the base model onto raw transcripts
+    (`train/repunctuate.py`).
+  - 18% clean punctuated replay: LibriSpeech-PC (CC BY 4.0), plus Common Voice US/UK.
+- **Splits:**
+  - Speaker-disjoint, with no shared 4+ word sentences; the mix builder enforces both.
+  - Dev sets: `dev.jsonl` (picks the best checkpoint) plus `dev_<group>.jsonl` for each group,
+    including `dev_conversational.jsonl` (AMI dev meetings).
+  - Held out: `eval_<group>.jsonl` and `eval_ami.jsonl` (AMI test meetings).
 - **Evaluation only: EdAcc.** No training on any EdAcc speaker; the manifest writers refuse EdAcc rows.
-- **Fine-tune:** NeMo, native TDT loss, bf16, frozen BatchNorm, cosine LR 5e-5. A smoke run on a Colab
-  A100 first, then the B300. Export back to MLX (`train/export_mlx.py`) and CoreML
-  (`train/export_coreml.sh`), then re-bench on the Mac.
-- Tier 1: multi-accent LoRA merged into the shipped base model.
-  Tier 2: a ~5M-parameter personal adapter (2-minute onboarding + learning from edits).
+- **Fine-tune** (`train/finetune_parakeet.py --preset yappy-0.1-beta`):
+  - NeMo, native TDT loss, bf16.
+  - AdamW at lr 2.5e-5, 5% warm-up, cosine decay.
+  - Frozen BatchNorm.
+  - Every validation logs per-group WER, including conversational native and commands.
+  - Top-3 and top-5 checkpoint averages are tried; one is exported only if it beats the single best
+    checkpoint.
+- **Export:**
+  - `train/export_coreml.sh` (pinned converter) produces the int8 bundle.
+  - `train/compact_encoder.py` adds 4-bit k-means palettes on the middle 20 layers' feed-forward
+    weights (`results/compact_v1`: 603 → 447 MB on disk, 722 → 406 MB memory, +0.2 pt EdAcc WER).
+  - `train/export_mlx.py` exports MLX as the accuracy reference.
+- **Benchmarks:**
+  - `yappy-bench`: the accent bake-off (EdAcc groups, short clips, commands, latency, memory).
+  - `yappy-bench --public`: EdAcc, LibriSpeech test-clean and test-other, AMI test, FLEURS en_us,
+    the Command Suite, bundle size, memory and latency, written to `results/<run>/public_report.md`.
+  - Always one model per subprocess.
 
-Metrics: accented WER per group, short-clip (1–4 word) and command accuracy, p99 latency on
-~1/5/15 s clips, and (once the app exists) how often users edit dictated text.
+Earlier lab fine-tunes (`tier1_v1`, `results/tier1_v1`) also used AfriSpeech-200, L2-ARCTIC and TTS
+command clips. They stay lab-only and are not released.
+
+Metrics:
+- accented WER per group
+- conversational and native WER
+- short-clip (1–4 word) and command accuracy, with 0% false triggers
+- p99 latency on ~1/5/15 s clips
+- in the app, how often users fix dictated text (counted locally only)
 
 ## 5. Rules for working on this machine (16 GB M4)
 

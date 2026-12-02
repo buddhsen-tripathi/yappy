@@ -9,6 +9,7 @@ enum CommandKind: String, Sendable, Codable {
     case search  // arg: query ("" / "this": use the selection or context)
     case ask  // arg: question for the local model
     case rewrite  // arg: instruction ("make it formal", ...)
+    case custom  // arg: a `CustomCommand` id (app only, not in commands.py)
 
     /// Commands handled by the assistant card rather than by typing.
     var isAssistant: Bool { self == .search || self == .ask || self == .rewrite }
@@ -39,6 +40,21 @@ struct ParsedUtterance: Equatable, Sendable {
 /// * Trigger commands start with the wake word: "Yappy search this", "Yappy make it formal".
 ///   The wake word is matched loosely for accented speech; weak matches ("happy") need a verb.
 struct CommandRouter: Sendable {
+    /// A user command, pre-split for matching.
+    private struct Custom: Sendable {
+        let words: [String]
+        let id: UUID
+    }
+
+    private let custom: [Custom]
+
+    init(customCommands: [CustomCommand] = []) {
+        custom = customCommands
+            .filter { $0.isEnabled && $0.action.isComplete && !$0.words.isEmpty }
+            .map { Custom(words: $0.words, id: $0.id) }
+            .sorted { $0.words.count > $1.words.count }  // longest phrase wins
+    }
+
     /// Minimum silence before a trailing command when timings are known; shorter after ASR punctuation.
     static let pauseS = 0.25
     static let pauseAfterPunctuationS = 0.12
@@ -69,12 +85,12 @@ struct CommandRouter: Sendable {
             if joined == 0, CommandLexicon.weakAliases.contains("\(toks[i].w) \(toks[i + 1].w)") { joined = 1 }
             if joined > strength { (strength, wakeLength) = (joined, 2) }
         }
-        if strength > 0, let trigger = Self.trigger(Array(toks[(i + wakeLength)...]), strong: strength == 2) {
+        if strength > 0, let trigger = trigger(Array(toks[(i + wakeLength)...]), strong: strength == 2) {
             return trigger
         }
 
         // 2. Plain dictation, maybe ending in trailing commands.
-        let (body, actions) = Self.peelTrailing(toks)
+        let (body, actions) = peelTrailing(toks)
         if actions.isEmpty { return ParsedUtterance(text: transcript.trimmingCharacters(in: .whitespacesAndNewlines)) }
         return ParsedUtterance(text: Self.stripEdges(Self.join(body)), actions: actions)
     }
@@ -114,27 +130,30 @@ struct CommandRouter: Sendable {
 
     // MARK: Trigger verbs
 
-    private static func trigger(_ rest: [Token], strong: Bool) -> ParsedUtterance? {
+    private func trigger(_ rest: [Token], strong: Bool) -> ParsedUtterance? {
         let words = rest.map(\.w)
         guard !words.isEmpty else {
             // The wake word alone opens the assistant with no query.
             return strong ? ParsedUtterance(text: "", actions: [CommandAction(.ask)]) : nil
         }
-        if let (kind, n) = matchVerb(words) {
+        if let id = customHit(words, wholeOnly: true)?.id {
+            return ParsedUtterance(text: "", actions: [CommandAction(.custom, id.uuidString)])
+        }
+        if let (kind, n) = Self.matchVerb(words) {
             switch kind {
             case .pressKey:
-                guard let key = pressedKey(Array(words[n...])) else { return nil }
+                guard let key = Self.pressedKey(Array(words[n...])) else { return nil }
                 return ParsedUtterance(text: "", actions: [CommandAction(.pressKey, key)])
             case .undo, .deleteLast:
                 return ParsedUtterance(text: "", actions: [CommandAction(kind)])
             default:
                 // For rewrite the verb is part of the instruction ("make it formal").
                 let arg = kind == .rewrite ? rest : Array(rest[n...])
-                return ParsedUtterance(text: "", actions: [CommandAction(kind, stripEdges(join(arg)))])
+                return ParsedUtterance(text: "", actions: [CommandAction(kind, Self.stripEdges(Self.join(arg)))])
             }
         }
         // "Yappy, what's the address of ...": a question (strong wake word only).
-        return strong ? ParsedUtterance(text: "", actions: [CommandAction(.ask, stripEdges(join(rest)))]) : nil
+        return strong ? ParsedUtterance(text: "", actions: [CommandAction(.ask, Self.stripEdges(Self.join(rest)))]) : nil
     }
 
     /// A verb at the start of `words` (already cleaned): (kind, number of words).
@@ -174,7 +193,7 @@ struct CommandRouter: Sendable {
     }
 
     /// Peels trailing commands off the end. Several can stack ("... new line press enter").
-    private static func peelTrailing(_ tokens: [Token]) -> ([Token], [CommandAction]) {
+    private func peelTrailing(_ tokens: [Token]) -> ([Token], [CommandAction]) {
         var toks = tokens, actions: [CommandAction] = []
         while !toks.isEmpty {
             let words = toks.map(\.w)
@@ -182,7 +201,7 @@ struct CommandRouter: Sendable {
             // Said mid-sentence without a pause: it's part of the text.
             if start > 0, let pause = toks[start].pause {
                 let afterPunctuation = toks[start - 1].raw.last.map { ".,;:!?".contains($0) } ?? false
-                if pause < (afterPunctuation ? pauseAfterPunctuationS : pauseS) { break }
+                if pause < (afterPunctuation ? Self.pauseAfterPunctuationS : Self.pauseS) { break }
             }
             actions.insert(action, at: 0)
             toks.removeSubrange(start...)
@@ -190,7 +209,26 @@ struct CommandRouter: Sendable {
         return (toks, actions)
     }
 
-    private static func trailingHit(_ toks: [Token], _ words: [String]) -> (Int, CommandAction)? {
+    private func trailingHit(_ toks: [Token], _ words: [String]) -> (Int, CommandAction)? {
+        if let hit = Self.builtInTrailingHit(toks, words) { return hit }
+        return customHit(words, wholeOnly: false).map { (words.count - $0.count, CommandAction(.custom, $0.id.uuidString)) }
+    }
+
+    /// A custom phrase at the end of `words` (or filling them, with `wholeOnly`): its id and length.
+    private func customHit(_ words: [String], wholeOnly: Bool) -> (id: UUID, count: Int)? {
+        for command in custom where wholeOnly ? words.count == command.words.count : words.count >= command.words.count {
+            let tail = words.suffix(command.words.count)
+            if zip(tail, command.words).allSatisfy(Self.sameWord) { return (command.id, command.words.count) }
+        }
+        return nil
+    }
+
+    /// Loose enough for accents on longer words, exact on short ones ("it" must not match "in").
+    private static func sameWord(_ said: String, _ wanted: String) -> Bool {
+        said == wanted || (wanted.count >= 4 && said.count >= 3 && soundsLike(said, wanted))
+    }
+
+    private static func builtInTrailingHit(_ toks: [Token], _ words: [String]) -> (Int, CommandAction)? {
         // press / hit <key>, maybe "press the enter key"
         for start in max(0, words.count - 4)..<words.count where ["press", "hit"].contains(words[start]) {
             if let key = pressedKey(Array(words[(start + 1)...])) { return (start, CommandAction(.pressKey, key)) }

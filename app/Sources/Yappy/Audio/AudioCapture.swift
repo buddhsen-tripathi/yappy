@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import AudioToolbox
 
 /// Microphone capture for push-to-talk: `AVAudioEngine` converted to 16 kHz mono Float32 into an
 /// in-memory ring buffer (no disk I/O), plus a level stream (RMS per 10 ms) for the waveform.
@@ -14,6 +15,8 @@ final class AudioCapture {
     private let ring = SampleRing(capacity: AudioSpec.sampleRate * maxSeconds)
     private let levelSink: AsyncStream<Float>.Continuation
     private(set) var isRunning = false
+    /// Core Audio UID of the input to use; nil (or a device that's gone) follows the system default.
+    var preferredDeviceUID: String?
 
     init() {
         (levels, levelSink) = AsyncStream.makeStream(of: Float.self, bufferingPolicy: .bufferingNewest(128))
@@ -27,6 +30,7 @@ final class AudioCapture {
         guard !isRunning else { return }
         _ = ring.drain()
         let input = engine.inputNode
+        selectDevice(on: input)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw CaptureError.noInput }
         guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(AudioSpec.sampleRate),
@@ -53,6 +57,14 @@ final class AudioCapture {
         engine.stop()
         isRunning = false
         return ring.drain()
+    }
+
+    /// Points the engine's input at the preferred device, or back at the system default.
+    private func selectDevice(on input: AVAudioInputNode) {
+        guard let unit = input.audioUnit else { return }
+        guard var id = preferredDeviceUID.flatMap(AudioDevices.device(uid:))?.id ?? AudioDevices.defaultInputID() else { return }
+        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                             &id, UInt32(MemoryLayout<AudioDeviceID>.size))
     }
 
     /// Built outside the main actor: the audio thread calls it.

@@ -26,30 +26,27 @@ final class AppState {
         let text: String  // what was typed, or the command that ran
         let isCommand: Bool
         let commitMs: Int  // audio stop -> text in the app
+        var app: String?  // where it went
+        var words = 0  // dictated words (commands don't count)
         let at = Date()
     }
 
     private(set) var phase: Phase = .idle
     var model: ModelStatus = .loading("Starting")
     var memoryMB = 0
+    /// Folder of the loaded model bundle.
+    var modelPath: String?
     private(set) var history: [Dictation] = []
     /// Recent microphone levels (linear RMS), newest last, for the waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: AppState.levelCount)
 
-    var hotkeyEnabled: Bool {
-        didSet { UserDefaults.standard.set(hotkeyEnabled, forKey: "hotkeyEnabled") }
-    }
-    var hotkey: HotkeyMonitor.Trigger {
-        didSet { UserDefaults.standard.set(hotkey.rawValue, forKey: "hotkey") }
-    }
+    /// Listening hands-free (toggle mode): the pill shows how to finish.
+    var isHandsFree = false
+    /// A shortcut recorder is listening for keys: push-to-talk stands down.
+    var isRecordingShortcut = false
 
     static let levelCount = 48
-    static let historyLimit = 5
-
-    init() {
-        hotkeyEnabled = UserDefaults.standard.object(forKey: "hotkeyEnabled") as? Bool ?? true
-        hotkey = UserDefaults.standard.string(forKey: "hotkey").flatMap(HotkeyMonitor.Trigger.init) ?? .leftOption
-    }
+    static let historyLimit = 100
 
     var isModelReady: Bool {
         if case .ready = model { return true }
@@ -62,6 +59,7 @@ final class AppState {
         guard Self.allows(from: phase, to: next) else { return false }
         phase = next
         if next == .listening { levels = Array(repeating: 0, count: Self.levelCount) }
+        if next != .listening { isHandsFree = false }
         return true
     }
 
@@ -112,6 +110,7 @@ struct ActionBadge: Equatable, Sendable {
         case .newParagraph: (symbol, label) = ("paragraphsign", "New paragraph")
         case .deleteLast: (symbol, label) = ("delete.backward", "Scratched")
         case .undo: (symbol, label) = ("arrow.uturn.backward", "Undo")
+        case .custom: (symbol, label) = ("sparkle", "Command")
         case .search: (symbol, label) = ("magnifyingglass", "Search")
         case .ask: (symbol, label) = ("sparkles", "Ask")
         case .rewrite: (symbol, label) = ("wand.and.stars", "Rewrite")

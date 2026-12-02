@@ -166,6 +166,12 @@ enum Keyterms {
     static let commandWeight = 3.0
     static let wakeTerms: Set<String> = ["yappy"]
 
+    /// What a booster is built from.
+    struct Config: Equatable, Sendable {
+        var keyterms: [String: Double]
+        var englishOnly: Bool
+    }
+
     static let app: [String: Double] = [
         "Yappy": wakeWeight,
         "search": commandWeight, "answer": commandWeight, "press enter": commandWeight,
@@ -187,6 +193,22 @@ enum Keyterms {
             }
             if weight > 0 { out[term] = weight }
         }
+        return out
+    }
+
+    /// `applying(profile)` plus the user's vocabulary at `vocabularyWeight` and their custom command
+    /// phrases at the profile's command weight. A term keeps the highest weight it is given.
+    static func merged(profile: DecodingProfile?, vocabulary: [String], commandPhrases: [String],
+                       vocabularyWeight: Double) -> [String: Double] {
+        var out = applying(profile)
+        func add(_ term: String, _ weight: Double) {
+            let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty, weight > 0 else { return }
+            out[term] = max(out[term] ?? 0, weight)
+        }
+        let commandWeight = profile?.commandWeight ?? Self.commandWeight
+        commandPhrases.forEach { add($0.lowercased(), commandWeight) }
+        vocabulary.forEach { add($0, vocabularyWeight) }
         return out
     }
 }

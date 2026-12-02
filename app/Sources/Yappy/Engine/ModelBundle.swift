@@ -34,13 +34,13 @@ struct ModelBundle: Sendable {
     }
 
     /// Where to look for the model, in order:
-    /// 1. `defaults write <bundle id> modelPath <dir>` (or the `YAPPY_MODEL_PATH` environment variable)
+    /// 1. The folder chosen in Settings (`preferred`), then the `YAPPY_MODEL_PATH` environment variable
     /// 2. `YappyModelPath` in Info.plist (`app/run.sh` points it at the repo's `exports/tier1_v1-coreml`)
     /// 3. `~/Library/Application Support/Yappy/Models/tier1_v1-coreml`
     /// 4. `exports/tier1_v1-coreml` or `../exports/tier1_v1-coreml` from the working directory (`swift run`)
-    static func candidateURLs() -> [URL] {
+    static func candidateURLs(preferred: String? = nil) -> [URL] {
         var paths: [String] = []
-        if let path = UserDefaults.standard.string(forKey: "modelPath") { paths.append(path) }
+        if let preferred, !preferred.isEmpty { paths.append(preferred) }
         if let path = ProcessInfo.processInfo.environment["YAPPY_MODEL_PATH"] { paths.append(path) }
         if let path = Bundle.main.object(forInfoDictionaryKey: "YappyModelPath") as? String { paths.append(path) }
         var urls = paths.map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
@@ -54,8 +54,8 @@ struct ModelBundle: Sendable {
     }
 
     /// The first candidate that holds a complete bundle.
-    static func locate() throws -> ModelBundle {
-        let candidates = candidateURLs()
+    static func locate(preferred: String? = nil) throws -> ModelBundle {
+        let candidates = candidateURLs(preferred: preferred)
         for url in candidates {
             if let bundle = try? ModelBundle(url: url) { return bundle }
         }

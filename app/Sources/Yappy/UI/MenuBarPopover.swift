@@ -1,23 +1,32 @@
 import AppKit
 import SwiftUI
 
-/// The menu bar window: status, model, permissions, recent dictations and the hotkey.
+/// The menu bar window: status, model, missing permissions, recent dictations, and the way into
+/// the full Yappy window.
 struct MenuBarPopover: View {
-    @Bindable var state: AppState
-    let onHotkeyChange: @MainActor () -> Void
+    let state: AppState
+    @Bindable var store: PreferencesStore
+    let navigation: Navigation
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Header(state: state)
             ModelCard(model: state.model, memoryMB: state.memoryMB)
             PermissionsSection()
-            HistorySection(history: state.history)
-            HotkeySection(state: state, onChange: onHotkeyChange)
+            HistorySection(history: Array(state.history.prefix(5)))
+            HotkeyHint(store: store)
             Divider().opacity(0.5)
-            HStack {
-                Text("Milestone 1 · on-device").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
+            HStack(spacing: Theme.Spacing.m) {
+                Button("Open Yappy") { open(.home) }
+                    .buttonStyle(BrandButtonStyle())
+                Button("Settings…") { open(.settings) }
+                    .keyboardShortcut(",")
+                    .buttonStyle(.plain)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
                 Spacer()
-                Button("Quit Yappy") { NSApp.terminate(nil) }
+                Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .buttonStyle(.plain)
                     .font(Theme.Typography.caption)
@@ -27,13 +36,31 @@ struct MenuBarPopover: View {
         .padding(Theme.Spacing.l)
         .frame(width: Theme.Size.popoverWidth)
     }
+
+    private func open(_ page: MainPage) {
+        navigation.page = page
+        openWindow(id: WindowID.main)
+        NSApp.activate()
+    }
 }
 
-/// Small-caps section title.
-private struct SectionTitle: View {
-    let text: String
+/// "Hold Left ⌥ to talk" with the on/off switch.
+private struct HotkeyHint: View {
+    @Bindable var store: PreferencesStore
+
     var body: some View {
-        Text(text).font(Theme.Typography.label).foregroundStyle(Theme.Palette.inkSecondary)
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "keyboard")
+                .foregroundStyle(Theme.Palette.inkSecondary)
+            Text(store.prefs.hotkeyEnabled ? store.prefs.hotkeyInstruction : "Push to talk is off")
+                .font(Theme.Typography.body)
+            Spacer()
+            Toggle("Push to talk", isOn: $store.prefs.hotkeyEnabled)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+                .tint(Theme.Palette.ember)
+        }
     }
 }
 
@@ -125,52 +152,22 @@ private struct ModelCard: View {
     }
 }
 
+/// Shown only while something is missing; the Settings page always lists both.
 private struct PermissionsSection: View {
     @State private var granted: [Permission: Bool] = [:]
 
     var body: some View {
+        let missing = Permission.allCases.filter { granted[$0] == false }
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            SectionTitle(text: "Permissions")
-            ForEach(Permission.allCases) { permission in
-                PermissionRow(permission: permission, isGranted: granted[permission] ?? false)
+            if !missing.isEmpty {
+                SectionTitle(text: "Permissions")
+                ForEach(missing) { PermissionRow(permission: $0, isGranted: false) }
             }
         }
-        // Permissions have no change notifications; re-read them while the menu is open.
-        .task {
-            while !Task.isCancelled {
-                granted = Dictionary(uniqueKeysWithValues: Permission.allCases.map { ($0, $0.isGranted) })
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        .pollingPermissions($granted)
     }
 }
 
-private struct PermissionRow: View {
-    let permission: Permission
-    let isGranted: Bool
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: permission.symbol)
-                .frame(width: 18)
-                .foregroundStyle(isGranted ? Theme.Palette.success : Theme.Palette.warning)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(permission.title).font(Theme.Typography.body)
-                Text(permission.purpose).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
-            }
-            Spacer()
-            if isGranted {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.success)
-                    .transition(.scale.combined(with: .opacity))
-            } else {
-                Button("Grant") { Task { await permission.request() } }
-                    .buttonStyle(BrandButtonStyle())
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(Theme.Motion.pop, value: isGranted)
-    }
-}
 
 private struct HistorySection: View {
     let history: [AppState.Dictation]
@@ -224,51 +221,4 @@ private struct HistoryRow: View {
     }
 }
 
-private struct HotkeySection: View {
-    @Bindable var state: AppState
-    let onChange: @MainActor () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            SectionTitle(text: "Push to talk")
-            HStack {
-                Picker("Hotkey", selection: $state.hotkey) {
-                    ForEach(HotkeyMonitor.Trigger.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 200)
-                .disabled(!state.hotkeyEnabled)
-                Spacer()
-                Toggle("Enabled", isOn: $state.hotkeyEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-                    .tint(Theme.Palette.ember)
-            }
-            if state.hotkey == .fn {
-                Text("Set System Settings › Keyboard › “Press 🌐 key to” to Do Nothing.")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .onChange(of: state.hotkey) { onChange() }
-        .onChange(of: state.hotkeyEnabled) { onChange() }
-    }
-}
-
-/// A small filled capsule in the brand gradient.
-struct BrandButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.Typography.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, Theme.Spacing.m)
-            .padding(.vertical, Theme.Spacing.xs)
-            .background(Capsule().fill(Theme.Palette.brand))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Theme.Motion.pop, value: configuration.isPressed)
-    }
-}

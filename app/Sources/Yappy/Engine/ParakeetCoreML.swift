@@ -12,13 +12,13 @@ actor ParakeetCoreML: SpeechEngine {
 
     nonisolated let name: String
     nonisolated let bundle: ModelBundle
-    nonisolated let keyterms: [String: Double]
+    private(set) var keyterms: [String: Double]
 
     private let preprocessor: MLModel
     private let encoder: MLModel
     private let decoder: MLModel
     private let joint: MLModel
-    private let booster: PhraseBooster?
+    private var booster: PhraseBooster?
     private let vocabulary: [String]
 
     // Reused inputs.
@@ -47,6 +47,12 @@ actor ParakeetCoreML: SpeechEngine {
         audioInput = try .zeros([1, Self.window])
         encoderStep = try .zeros([1, 1024, 1])
         one = try .int32([1], shape: [1])
+    }
+
+    /// Swaps the boosted phrases (vocabulary, custom commands) without reloading the models.
+    func configure(keyterms: [String: Double], englishOnly: Bool) {
+        self.keyterms = keyterms
+        booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly)
     }
 
     /// Runs one short silent clip so the first real dictation doesn't pay for warm-up.

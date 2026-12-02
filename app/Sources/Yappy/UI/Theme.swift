@@ -41,6 +41,8 @@ enum Theme {
         static let pillHeight: CGFloat = 40
         static let popoverWidth: CGFloat = 340
         static let cardWidth: CGFloat = 440
+        static let sidebarWidth: CGFloat = 210
+        static let pageMaxWidth: CGFloat = 720
     }
 
     // MARK: Type
@@ -54,6 +56,10 @@ enum Theme {
         static let label = Font.system(size: 10, weight: .semibold).smallCaps()
         static let metric = Font.system(size: 11, weight: .medium, design: .monospaced)
         static let badge = Font.system(size: 13, weight: .semibold, design: .rounded)
+        static let pageTitle = Font.system(size: 26, weight: .bold, design: .rounded)
+        static let heading = Font.system(size: 15, weight: .semibold, design: .rounded)
+        static let stat = Font.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit()
+        static let hero = Font.system(size: 30, weight: .bold, design: .rounded)
     }
 
     // MARK: Motion

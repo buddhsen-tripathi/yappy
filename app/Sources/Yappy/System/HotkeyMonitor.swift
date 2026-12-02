@@ -7,7 +7,7 @@ import AppKit
 /// Global key monitoring needs the Accessibility permission.
 @MainActor
 final class HotkeyMonitor {
-    enum Trigger: String, CaseIterable, Identifiable, Sendable {
+    enum Trigger: String, CaseIterable, Identifiable, Codable, Sendable {
         case leftOption, rightOption, fn
 
         var id: String { rawValue }
@@ -37,12 +37,17 @@ final class HotkeyMonitor {
         fileprivate var ownFlag: NSEvent.ModifierFlags { self == .fn ? .function : .option }
     }
 
-    /// Shorter holds are treated as accidental taps.
+    /// Releases sooner than this count as a tap rather than a hold.
     static let minimumHold: Duration = .milliseconds(180)
+    static let escapeKeyCode: UInt16 = 53  // kVK_Escape
 
     var onPress: (() -> Void)?
-    var onRelease: (() -> Void)?
+    /// The key came up; `wasTap` when it was held shorter than `minimumHold`.
+    var onRelease: ((_ wasTap: Bool) -> Void)?
+    /// Another key or modifier joined in: it was a shortcut, not push-to-talk.
     var onCancel: (() -> Void)?
+    /// Escape pressed on its own (stops hands-free listening).
+    var onEscape: (() -> Void)?
 
     private(set) var trigger: Trigger = .leftOption
     private var monitors: [Any] = []
@@ -71,7 +76,11 @@ final class HotkeyMonitor {
 
     private func handle(_ event: NSEvent) {
         if event.type == .keyDown {
-            if pressedAt != nil { cancel() }  // a chord, not push-to-talk
+            if pressedAt != nil {
+                cancel()  // a chord, not push-to-talk
+            } else if event.keyCode == Self.escapeKeyCode, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                onEscape?()
+            }
             return
         }
         let held = event.modifierFlags.intersection([.command, .control, .option, .shift, .function])
@@ -82,7 +91,7 @@ final class HotkeyMonitor {
                 onPress?()
             } else if !keyDown, let start = pressedAt {
                 pressedAt = nil
-                if ContinuousClock.now - start < Self.minimumHold { onCancel?() } else { onRelease?() }
+                onRelease?(ContinuousClock.now - start < Self.minimumHold)
             }
         } else if pressedAt != nil, !held.subtracting(trigger.ownFlag).isEmpty {
             cancel()  // another modifier joined in

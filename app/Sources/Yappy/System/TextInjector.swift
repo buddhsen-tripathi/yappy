@@ -56,6 +56,11 @@ final class TextInjector {
         post(key.code, flags: flags)
     }
 
+    /// A recorded shortcut from a custom command.
+    func press(_ combo: KeyCombo) {
+        post(CGKeyCode(combo.keyCode), flags: CGEventFlags(rawValue: combo.modifiers))
+    }
+
     /// ⌘Z in the focused app.
     func undo() {
         post(CGKeyCode(kVK_ANSI_Z), flags: .maskCommand)

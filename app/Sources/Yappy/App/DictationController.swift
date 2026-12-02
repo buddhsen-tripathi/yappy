@@ -1,7 +1,7 @@
 import AppKit
 
 /// Runs push-to-talk end to end: hotkey → microphone → speech engine → command router → the focused app,
-/// moving `AppState` through its phases on the way.
+/// moving `AppState` through its phases on the way. Preference edits apply live.
 @MainActor
 final class DictationController {
     /// Keep recording this long after release: people let go as the last word ends.
@@ -10,62 +10,158 @@ final class DictationController {
     static let errorDuration: Duration = .seconds(3)
 
     let state: AppState
+    let store: PreferencesStore
     private let capture = AudioCapture()
     private let hotkeys = HotkeyMonitor()
     private let injector = TextInjector()
-    private let router = CommandRouter()
-    private var engine: (any SpeechEngine)?
+    private var router = CommandRouter()
+    private var engine: ParakeetCoreML?
+    private var bundle: ModelBundle?
     private var focus = FocusContext.empty
     private var dismissTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var askedForAccessibility = false
+    /// Toggle mode: this press ends hands-free listening when the key comes back up.
+    private var stopOnRelease = false
+    private var applied: Preferences?
+    private var boostConfig: Keyterms.Config?
+    private var loadGeneration = 0
 
-    init(state: AppState) {
+    init(state: AppState, store: PreferencesStore) {
         self.state = state
-        hotkeys.onPress = { [weak self] in self?.begin() }
-        hotkeys.onRelease = { [weak self] in self?.commit() }
-        hotkeys.onCancel = { [weak self] in self?.cancel() }
+        self.store = store
+        hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
+        hotkeys.onRelease = { [weak self] wasTap in self?.hotkeyReleased(wasTap: wasTap) }
+        hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
+        hotkeys.onEscape = { [weak self] in self?.escapePressed() }
     }
 
     func start() {
-        applyHotkeySettings()
         levelTask = Task { [weak self, capture] in
             for await level in capture.levels { self?.state.pushLevel(level) }
         }
+        apply(store.prefs)
+        observePreferences()
         Task { await loadModel() }
     }
 
-    /// Re-registers the hotkey after a change in the menu.
-    func applyHotkeySettings() {
-        if state.hotkeyEnabled { hotkeys.start(state.hotkey) } else { hotkeys.stop() }
+    // MARK: Preferences
+
+    private func observePreferences() {
+        withObservationTracking {
+            _ = store.prefs
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.apply(self.store.prefs)
+                self.observePreferences()
+            }
+        }
+    }
+
+    private func apply(_ prefs: Preferences) {
+        let old = applied
+        applied = prefs
+        if old?.hotkey != prefs.hotkey || old?.hotkeyEnabled != prefs.hotkeyEnabled {
+            if prefs.hotkeyEnabled { hotkeys.start(prefs.hotkey) } else { hotkeys.stop() }
+        }
+        capture.preferredDeviceUID = prefs.microphoneUID
+        if old?.commands != prefs.commands { router = CommandRouter(customCommands: prefs.commands) }
+        if let old, old.modelPath != prefs.modelPath {
+            Task { await loadModel() }
+        } else {
+            Task { await configureEngine() }
+        }
+    }
+
+    /// Re-weights the booster when vocabulary, commands or English-only change. Cheap: no model reload.
+    private func configureEngine() async {
+        guard let engine, let bundle else { return }
+        let config = Keyterms.Config(keyterms: store.prefs.keyterms(for: bundle.profile), englishOnly: store.prefs.englishOnly)
+        guard config != boostConfig else { return }
+        boostConfig = config
+        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly)
     }
 
     // MARK: Model
 
     func loadModel() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        engine = nil
+        bundle = nil
+        boostConfig = nil
         state.model = .loading("Loading model")
         let started = ContinuousClock.now
         do {
-            let bundle = try ModelBundle.locate()
+            let bundle = try ModelBundle.locate(preferred: store.prefs.modelPath)
             state.model = .loading("Loading \(bundle.name)")
+            let config = Keyterms.Config(keyterms: store.prefs.keyterms(for: bundle.profile), englishOnly: store.prefs.englishOnly)
             // Load and warm up off the main actor: the first run compiles the encoder for the Neural Engine.
             let engine = try await Task.detached(priority: .userInitiated) {
-                let engine = try ParakeetCoreML(bundle: bundle)
+                let engine = try ParakeetCoreML(bundle: bundle, englishOnly: config.englishOnly)
+                await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly)
                 try await engine.warmUp()
                 return engine
             }.value
+            guard generation == loadGeneration else { return }  // a newer load superseded this one
             self.engine = engine
-            let seconds = (ContinuousClock.now - started) / .seconds(1)
-            state.model = .ready(name: bundle.name, loadSeconds: seconds)
+            self.bundle = bundle
+            boostConfig = config
+            state.modelPath = bundle.url.path(percentEncoded: false)
+            state.model = .ready(name: bundle.name, loadSeconds: (ContinuousClock.now - started) / .seconds(1))
+            await configureEngine()  // in case preferences changed while loading
         } catch {
+            guard generation == loadGeneration else { return }
             state.model = .failed(error.localizedDescription)
         }
         state.memoryMB = MemoryProbe.footprintMB()
     }
 
+    // MARK: Hotkey
+
+    private var isToggleMode: Bool { store.prefs.hotkeyMode == .toggle }
+
+    private func hotkeyPressed() {
+        guard !state.isRecordingShortcut else { return }
+        if isToggleMode, state.phase == .listening {
+            stopOnRelease = true
+        } else {
+            begin()
+        }
+    }
+
+    private func hotkeyReleased(wasTap: Bool) {
+        if stopOnRelease {
+            stopOnRelease = false
+            return commit()
+        }
+        guard state.phase == .listening else { return }
+        if !wasTap {
+            commit()
+        } else if isToggleMode {
+            state.isHandsFree = true  // keep listening until the next tap
+        } else {
+            cancel()  // an accidental tap
+        }
+    }
+
+    private func hotkeyCancelled() {
+        if stopOnRelease {
+            stopOnRelease = false  // an Option-shortcut while dictating hands-free: keep going
+        } else {
+            cancel()
+        }
+    }
+
+    private func escapePressed() {
+        if state.isHandsFree { cancel() }
+    }
+
     // MARK: Push-to-talk
 
     private func begin() {
+        guard !state.phase.isBusy else { return }
         guard state.isModelReady else {
             if case .loading = state.model { show(error: "Model still loading") } else { show(error: "Model not ready") }
             return
@@ -80,18 +176,21 @@ final class DictationController {
         do {
             try capture.start()
             state.transition(to: .listening)
+            if store.prefs.playSounds { Chime.playStart() }
         } catch {
             show(error: error.localizedDescription)
         }
     }
 
     private func cancel() {
+        stopOnRelease = false
         capture.stop()
         if state.phase.isBusy { state.transition(to: .idle) }
     }
 
     private func commit() {
         guard state.phase == .listening, let engine else { return cancel() }
+        if store.prefs.playSounds { Chime.playStop() }
         Task {
             try? await Task.sleep(for: Self.releaseTail)
             let audio = capture.stop()
@@ -120,39 +219,100 @@ final class DictationController {
             state.transition(to: .idle)  // nothing heard
             return
         }
-        guard injector.canPost else {
-            // Don't lose what was said: leave it on the clipboard and ask for the permission (once).
-            if !parsed.text.isEmpty {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(parsed.text, forType: .string)
-            }
-            record(parsed, started)
-            show(error: parsed.text.isEmpty ? "Allow Accessibility to run commands" : "Copied · allow Accessibility to type")
-            if !askedForAccessibility {
-                askedForAccessibility = true
-                Task { await Permission.accessibility.request() }
-            }
-            return
+        let needsKeyboard = !parsed.text.isEmpty || parsed.actions.contains { !isOpenCommand($0) }
+        guard !needsKeyboard || injector.canPost else {
+            return missingAccessibility(parsed, started)
         }
-        if !parsed.text.isEmpty { injector.insert(spaced(parsed.text)) }
-        for action in parsed.actions { run(action) }
+        run(parsed)
         record(parsed, started)
         if let last = parsed.actions.last {
-            state.transition(to: .acting(ActionBadge(last)))
+            state.transition(to: .acting(badge(for: last)))
             dismiss(after: Self.badgeDuration)
         } else {
             state.transition(to: .idle)
         }
     }
 
-    private func run(_ action: CommandAction) {
-        switch action.kind {
-        case .pressKey: TextInjector.Key(rawValue: action.arg).map { injector.press($0) }
-        case .newLine: injector.insert("\n")
-        case .newParagraph: injector.insert("\n\n")
-        case .deleteLast: injector.deleteLastInsertion()
-        case .undo: injector.undo()
-        case .search, .ask, .rewrite: break  // the assistant card
+    /// Types the text and runs the actions in order. Consecutive text (dictation, new line, snippets)
+    /// goes out as one paste: two pastes in a row can race on the clipboard.
+    private func run(_ parsed: ParsedUtterance) {
+        var pending = parsed.text.isEmpty ? "" : spaced(parsed.text)
+        func flush() {
+            injector.insert(pending)
+            pending = ""
+        }
+        for action in parsed.actions {
+            switch action.kind {
+            case .newLine: pending += "\n"
+            case .newParagraph: pending += "\n\n"
+            case .pressKey:
+                flush()
+                TextInjector.Key(rawValue: action.arg).map { injector.press($0) }
+            case .deleteLast:
+                flush()
+                injector.deleteLastInsertion()
+            case .undo:
+                flush()
+                injector.undo()
+            case .custom:
+                guard let command = customCommand(action) else { continue }
+                switch command.action {
+                case .text(let text): pending += text
+                case .shortcut(let combo):
+                    flush()
+                    injector.press(combo)
+                case .open(let target):
+                    flush()
+                    Self.open(target)
+                }
+            case .search, .ask, .rewrite: break  // the assistant card
+            }
+        }
+        flush()
+    }
+
+    private func customCommand(_ action: CommandAction) -> CustomCommand? {
+        guard action.kind == .custom else { return nil }
+        return store.prefs.commands.first { $0.id.uuidString == action.arg }
+    }
+
+    private func isOpenCommand(_ action: CommandAction) -> Bool {
+        if case .open = customCommand(action)?.action { return true }
+        return false
+    }
+
+    private func badge(for action: CommandAction) -> ActionBadge {
+        guard let command = customCommand(action) else { return ActionBadge(action) }
+        return ActionBadge(symbol: command.action.kind.symbol, label: command.phrase.capitalizingFirst)
+    }
+
+    /// A URL, a path, or an app name ("Notion" → /Applications/Notion.app).
+    private static func open(_ target: String) {
+        let target = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = (target as NSString).expandingTildeInPath
+        if FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.open(URL(filePath: path))
+        } else if let url = URL(string: target), url.scheme != nil {
+            NSWorkspace.shared.open(url)
+        } else if let app = ["/Applications", "/System/Applications"].map({ "\($0)/\(target).app" })
+            .first(where: FileManager.default.fileExists(atPath:)) {
+            NSWorkspace.shared.open(URL(filePath: app))
+        } else if target.contains("."), let url = URL(string: "https://\(target)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Don't lose what was said: leave it on the clipboard and ask for the permission (once).
+    private func missingAccessibility(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant) {
+        if !parsed.text.isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(parsed.text, forType: .string)
+        }
+        record(parsed, started)
+        show(error: parsed.text.isEmpty ? "Allow Accessibility to run commands" : "Copied · allow Accessibility to type")
+        if !askedForAccessibility {
+            askedForAccessibility = true
+            Task { await Permission.accessibility.request() }
         }
     }
 
@@ -165,9 +325,13 @@ final class DictationController {
 
     private func record(_ parsed: ParsedUtterance, _ started: ContinuousClock.Instant) {
         let ms = Int(((ContinuousClock.now - started) / .milliseconds(1)).rounded())
-        let summary = parsed.actions.map { a in a.kind.isAssistant ? "\(ActionBadge(a).label): \(a.arg)" : "↳ \(ActionBadge(a).label)" }
+        let summary = parsed.actions.map { a in
+            if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
+            return "↳ \(customCommand(a)?.phrase ?? ActionBadge(a).label)"
+        }
         let text = ([parsed.text].filter { !$0.isEmpty } + summary).joined(separator: " · ")
-        state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms))
+        let words = parsed.text.split(whereSeparator: \.isWhitespace).count
+        state.record(.init(text: text, isCommand: parsed.isCommand, commitMs: ms, app: focus.appName, words: words))
     }
 
     // MARK: Transient states
@@ -193,4 +357,8 @@ final class DictationController {
             }
         }
     }
+}
+
+extension String {
+    var capitalizingFirst: String { prefix(1).uppercased() + dropFirst() }
 }

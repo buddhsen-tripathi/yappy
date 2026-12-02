@@ -60,120 +60,95 @@ final class FloatingPillController {
     }
 }
 
-/// The pill's content for each phase, morphing between them with a spring.
+/// What the pill is showing. Each mode has its own content; one capsule morphs between them.
+enum PillMode: Equatable {
+    /// Nothing to show, and the resting bar is off.
+    case hidden
+    /// "Show pill at all times": an ultra-slim bar waiting for the key.
+    case resting
+    case listening(handsFree: Bool)
+    case transcribing
+    case badge(symbol: String, label: String, isError: Bool)
+
+    init(phase: AppState.Phase, handsFree: Bool, showAlways: Bool) {
+        switch phase {
+        case .listening: self = .listening(handsFree: handsFree)
+        case .transcribing: self = .transcribing
+        case .acting(let badge): self = .badge(symbol: badge.symbol, label: badge.label, isError: false)
+        case .error(let message): self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true)
+        case .idle, .answering: self = showAlways ? .resting : .hidden
+        }
+    }
+
+    var isCollapsed: Bool { self == .hidden || self == .resting }
+}
+
+/// The pill: warm obsidian glass, the living Vocal Bars Y, coral accents. One capsule
+/// spring-morphs between states, so a press visibly grows the resting bar into the live meter.
 struct PillView: View {
     let state: AppState
     let store: PreferencesStore
 
     var body: some View {
-        ZStack {
-            if state.phase == .idle, store.prefs.showPillAlways {
-                DormantPill()
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
-            } else if let content {
-                PillShell { content }
-                    .transition(.asymmetric(insertion: .scale(scale: 0.6).combined(with: .opacity),
-                                            removal: .scale(scale: 0.85).combined(with: .opacity)))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(Theme.Motion.morph, value: state.phase)
-        .animation(Theme.Motion.morph, value: store.prefs.showPillAlways)
+        let mode = PillMode(phase: state.phase, handsFree: state.isHandsFree, showAlways: store.prefs.showPillAlways)
+        content(for: mode)
+            .id(contentKey(mode))
+            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            .padding(.horizontal, mode.isCollapsed ? 0 : 18)
+            .frame(minWidth: mode.isCollapsed ? 40 : 44)
+            .frame(height: mode.isCollapsed ? 6 : Theme.Size.pillHeight)
+            .pillSurface()
+            .opacity(mode == .hidden ? 0 : 1)
+            .scaleEffect(mode == .hidden ? 0.6 : 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(Theme.Motion.morph, value: mode)
     }
 
-    private var content: AnyView? {
-        switch state.phase {
-        case .listening:
-            AnyView(ListeningContent(levels: state.levels))
+    /// Content only cross-fades when the kind of state changes, not on every level update.
+    private func contentKey(_ mode: PillMode) -> String {
+        switch mode {
+        case .hidden, .resting: "rest"
+        case .listening(let handsFree): handsFree ? "free" : "listen"
+        case .transcribing: "transcribe"
+        case .badge(_, let label, _): "badge:\(label)"
+        }
+    }
+
+    @ViewBuilder
+    private func content(for mode: PillMode) -> some View {
+        switch mode {
+        case .hidden, .resting:
+            Color.clear.frame(width: 0, height: 0)
+        case .listening(let handsFree):
+            HStack(spacing: 10) {
+                VocalBarsMeter(levels: state.levels).frame(width: 28, height: 28)
+                if handsFree { HandsFreeHint(glyph: store.prefs.hotkey.glyph) }
+            }
         case .transcribing:
-            AnyView(TranscribingContent())
-        case .acting(let badge):
-            AnyView(BadgeContent(symbol: badge.symbol, label: badge.label, tint: Theme.Palette.success))
-        case .error(let message):
-            AnyView(BadgeContent(symbol: "exclamationmark.triangle.fill", label: message, tint: Theme.Palette.warning))
-        case .idle, .answering:
-            nil
+            VocalBarsShimmer().frame(width: 28, height: 28)
+        case .badge(let symbol, let label, let isError):
+            BadgeContent(symbol: symbol, label: label, tint: isError ? Theme.Palette.warning : Theme.Palette.markLight)
         }
     }
 }
 
-/// The resting pill: a small dark capsule with a quiet waveform, waiting for the key.
-private struct DormantPill: View {
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach([3.0, 5, 7, 5, 3], id: \.self) { h in
-                Capsule().fill(.white.opacity(0.45)).frame(width: 2, height: h)
-            }
-        }
-        .frame(width: 44, height: 14)
-        .background(Capsule().fill(Theme.Palette.obsidian.opacity(0.85)))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
-        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-    }
-}
-
-/// The capsule every pill state sits in.
-private struct PillShell<Content: View>: View {
-    @ViewBuilder let content: Content
+/// Hands-free: a coral stop mark and how to finish.
+private struct HandsFreeHint: View {
+    let glyph: String
 
     var body: some View {
-        content
-            .padding(.horizontal, Theme.Spacing.l)
-            .frame(height: Theme.Size.pillHeight)
-            .yappyGlass(in: Capsule())
-            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-    }
-}
-
-private struct ListeningContent: View {
-    let levels: [Float]
-    @State private var pulse = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Circle()
-                .fill(Theme.Palette.live)
-                .frame(width: 8, height: 8)
-                .scaleEffect(pulse ? 1 : 0.7)
-                .opacity(pulse ? 1 : 0.6)
-                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: pulse)
-                .onAppear { pulse = true }
-            WaveformView(levels: levels)
-                .frame(height: 22)
-        }
-    }
-}
-
-private struct TranscribingContent: View {
-    var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "waveform")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Palette.accent)
-                .symbolEffect(.variableColor.iterative, options: .repeating)
-            ShimmerText(text: "Transcribing")
-        }
-    }
-}
-
-/// Text with a soft highlight sweeping across it.
-private struct ShimmerText: View {
-    let text: String
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-            Text(text)
+        HStack(spacing: 10) {
+            Rectangle().fill(.white.opacity(0.12)).frame(width: 1, height: 16)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Theme.Palette.mark)
+                .frame(width: 9, height: 9)
+            Text("Tap \(glyph) · Esc")
                 .font(Theme.Typography.badge)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .overlay {
-                    LinearGradient(stops: [.init(color: .clear, location: phase - 0.25),
-                                           .init(color: Theme.Palette.ink, location: phase),
-                                           .init(color: .clear, location: phase + 0.25)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .mask(Text(text).font(Theme.Typography.badge))
-                }
+                .foregroundStyle(.white.opacity(0.82))
+                .fixedSize()
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Hands-free. Tap \(glyph) to finish, Escape to cancel.")
     }
 }
 
@@ -190,8 +165,25 @@ private struct BadgeContent: View {
                 .symbolEffect(.bounce, value: label)
             Text(label)
                 .font(Theme.Typography.badge)
-                .foregroundStyle(Theme.Palette.ink)
+                .foregroundStyle(.white)
                 .lineLimit(1)
         }
+    }
+}
+
+private extension View {
+    /// Warm obsidian frosted glass with a warm hairline and a soft drop shadow, the same in any
+    /// system appearance.
+    func pillSurface() -> some View {
+        background {
+            ZStack {
+                VisualEffect(material: .hudWindow)
+                Theme.Palette.obsidian.opacity(0.86)
+            }
+            .clipShape(Capsule())
+        }
+        .overlay(Capsule().strokeBorder(Color(nsColor: NSColor(hex: 0xFFF3E6, alpha: 0.10)), lineWidth: 1))
+        .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+        .environment(\.colorScheme, .dark)
     }
 }

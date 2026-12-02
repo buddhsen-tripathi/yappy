@@ -10,22 +10,22 @@ struct YWaveShape: Shape {
     /// Per-bar height multipliers, left to right; missing entries count as 1.
     var scales: [CGFloat] = []
 
-    enum Anchor { case center, bottom }
+    enum Anchor: Sendable { case center, bottom }
 
     /// Left pulse, left arm, stem, right arm, right pulse.
-    static let bars: [CGRect] = [
+    nonisolated static let bars: [CGRect] = [
         CGRect(x: 11, y: 26, width: 10, height: 20),
         CGRect(x: 27.25, y: 18, width: 11.5, height: 38),
         CGRect(x: 43.75, y: 44, width: 12.5, height: 41),
         CGRect(x: 61.25, y: 18, width: 11.5, height: 38),
         CGRect(x: 79, y: 26, width: 10, height: 20),
     ]
-    static let anchors: [Anchor] = [.center, .center, .bottom, .center, .center]
+    nonisolated static let anchors: [Anchor] = [.center, .center, .bottom, .center, .center]
     /// Bounds of the resting mark in the 100-unit box.
-    static let restingBounds = bars.reduce(CGRect.null) { $0.union($1) }
+    nonisolated static let restingBounds = bars.reduce(CGRect.null) { $0.union($1) }
 
     /// Bar `index` at `scale`, kept inside the 100-unit box and never shorter than it is wide.
-    static func bar(_ index: Int, scale: CGFloat) -> CGRect {
+    nonisolated static func bar(_ index: Int, scale: CGFloat) -> CGRect {
         let rest = bars[index]
         let limit: CGFloat
         switch anchors[index] {
@@ -84,7 +84,7 @@ struct BrandMark: View {
 
     /// A slow breath for the rail mark: the pulse bars swell most, the arms follow a beat behind,
     /// the stem stays put.
-    static func breath(at date: Date) -> [CGFloat] {
+    nonisolated static func breath(at date: Date) -> [CGFloat] {
         let t = date.timeIntervalSinceReferenceDate * 2 * .pi * 1.2
         let outer = 1 + 0.38 * CGFloat(sin(t))
         let arms = 1 + 0.1 * CGFloat(sin(t - 0.9))

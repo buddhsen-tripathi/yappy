@@ -19,6 +19,8 @@ final class HotkeyMonitor {
             case .fn: "fn"
             }
         }
+        /// The key's symbol alone, for tight spaces like the pill.
+        var glyph: String { self == .fn ? "fn" : "⌥" }
         var keyCode: UInt16 {
             switch self {
             case .leftOption: 58  // kVK_Option

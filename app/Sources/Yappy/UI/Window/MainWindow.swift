@@ -168,7 +168,7 @@ private struct RailButton: View {
     }
 }
 
-/// "● tier1_v1-coreml"
+/// "● yappy-0.1-beta-coreml"
 struct ModelStatusLine: View {
     let model: AppState.ModelStatus
 

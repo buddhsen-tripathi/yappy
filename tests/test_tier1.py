@@ -387,3 +387,197 @@ def test_compact_encoder_selects_middle_ffn_weights():
     picked = ffn_weights(names, n_layers=6, keep_edge=2)
     assert len(picked) == 8  # layers 2 and 3, four FFN matrices each
     assert all("feed_forward" in n and ("_2_" in n or "_3_" in n) for n in picked)
+
+
+# -- AMI (conversational, CC BY 4.0) ------------------------------------------------------
+
+
+def test_ami_text_drops_fillers_and_restores_i():
+    from yappy.tier1.sources import ami_text
+
+    assert ami_text("UM I THINK WE'RE GONNA MEET UP") == "I think we're gonna meet up"
+    assert ami_text("I'M NOT SURE UH") == "I'm not sure"
+    assert ami_text("YEAH") is None  # one word
+    assert ami_text("MM-HMM UH-HUH") is None  # fillers only
+    assert ami_text("YEAH OKAY", min_words=3) is None
+
+
+def _fake_ami(tmp_path):
+    import io
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import soundfile as sf
+
+    def wav(sec):
+        buf = io.BytesIO()
+        sf.write(buf, np.zeros(int(16000 * sec), np.float32), 16000, format="WAV")
+        return buf.getvalue()
+
+    def shard(name, rows):
+        table = pa.Table.from_pylist([{
+            "meeting_id": m, "audio_id": aid, "text": text,
+            "audio": {"bytes": wav(end - begin), "path": aid + ".wav"},
+            "begin_time": begin, "end_time": end, "microphone_id": "H00", "speaker_id": spk,
+        } for m, aid, text, begin, end, spk in rows])
+        path = tmp_path / "hub" / name
+        path.parent.mkdir(exist_ok=True)
+        pq.write_table(table, path, row_group_size=2)
+        return str(path)
+
+    return [
+        shard("train-00000-of-00001.parquet", [
+            ("ES2002a", "a1", "WE SHOULD START WITH THE BUDGET", 1.0, 3.0, "MEE001"),
+            ("ES2002a", "a2", "YEAH", 3.0, 3.4, "MEE001"),  # backchannel: dropped
+            ("ES2002a", "a3", "UM THE REMOTE NEEDS A BIGGER BUTTON", 4.0, 6.5, "FEE002"),
+            ("ES2002a", "a4", "THIS SPEAKER IS ALSO IN TEST", 7.0, 9.0, "MEE009"),  # shared speaker: dropped
+        ]),
+        shard("validation-00000-of-00001.parquet", [("IS1008a", "d1", "LET'S LOOK AT THE DESIGN AGAIN", 1.0, 3.0, "FEE005")]),
+        shard("test-00000-of-00001.parquet", [("EN2002a", "t1", "I MEAN WE'RE NOT EVEN THERE YET", 1.0, 2.5, "MEE009")]),
+        shard("other-00000-of-00001.parquet", [("X", "x1", "IGNORED SPLIT NAME HERE", 1.0, 2.0, "MEE010")]),
+    ]
+
+
+def test_build_ami_splits_formats_and_drops_shared_speakers(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    from yappy.tier1 import sources
+
+    class LocalFS:
+        def open(self, path):
+            return open(path, "rb")
+
+    monkeypatch.setattr(huggingface_hub, "HfFileSystem", LocalFS)
+    out = sources.build_ami(tmp_path, shards=_fake_ami(tmp_path))
+    assert [r["text"] for r in out["train"]] == ["We should start with the budget.", "The remote needs a bigger button."]
+    assert [r["text"] for r in out["dev"]] == ["Let's look at the design again."]
+    assert out["eval"][0]["text_orig"] == "I mean we're not even there yet"
+    assert {r["group"] for s in out.values() for r in s} == {"conversational"}
+    assert all("_loc" not in r and "_sec" not in r for s in out.values() for r in s)
+    assert (tmp_path / "ami_train.jsonl").exists() and (tmp_path / "ami_eval.jsonl").exists()
+    assert (tmp_path / out["train"][0]["audio_filepath"]).exists()
+
+
+# -- licences and --commercial-only ---------------------------------------------------
+
+
+def _licensed_world(tmp_path):
+    _write(tmp_path, "afrispeech_train.jsonl",
+           [_row(f"afrispeech:{s}", f"nigerian speaker {s} line {i} goes here", "nigerian", "afrispeech", 10.0)
+            for s in range(6) for i in range(30)])
+    _write(tmp_path, "afrispeech_dev.jsonl",
+           [_row(f"afrispeech:d{s}", f"nigerian dev {s} line {i} here", "nigerian", "afrispeech", 5.0)
+            for s in range(2) for i in range(5)])
+    _write(tmp_path, "commonvoice_train.jsonl",
+           [_row(f"cv:{s}", f"spanish speaker {s} line {i} goes here", "spanish", "commonvoice", 10.0)
+            for s in range(6) for i in range(30)])
+    _write(tmp_path, "commonvoice_dev.jsonl",
+           [_row(f"cv:d{s}", f"spanish dev {s} line {i} here", "spanish", "commonvoice", 5.0)
+            for s in range(2) for i in range(5)])
+    _write(tmp_path, "ami_train.jsonl",
+           [_row(f"ami:M{s}", f"meeting speaker {s} line {i} goes here", "conversational", "ami", 4.0)
+            for s in range(8) for i in range(40)])
+    _write(tmp_path, "ami_dev.jsonl",
+           [_row(f"ami:D{s}", f"meeting dev {s} line {i} here", "conversational", "ami", 3.0)
+            for s in range(2) for i in range(5)])
+    _write(tmp_path, "ami_eval.jsonl",
+           [_row(f"ami:E{s}", f"meeting test {s} line {i} here", "conversational", "ami", 3.0)
+            for s in range(2) for i in range(5)])
+    _write(tmp_path, "saa_eval.jsonl", [_row("saa:1", "please call stella ask her", "arabic", "saa", 25.0)])
+    _write(tmp_path, "librispeech_pc_train.jsonl",
+           [_row(f"librispeech:{s}", f"native {s} reads line {i} aloud", "native", "librispeech_pc", 12.0)
+            for s in range(10) for i in range(100)])
+    splice = [M.row(f"audio/commands/splice_{i}.flac", f"spanish speaker 0 line {i} press enter.", 4.0, "cv:0",
+                    "commands_splice", "commands", cmd_voice="tts:Voice1") for i in range(5)]
+    _write(tmp_path, "commands_train.jsonl", _cmd_rows() + splice)
+
+
+def test_row_licenses_follow_spliced_speech():
+    from yappy.tier1.sources import commercial_ok, row_licenses
+
+    assert row_licenses(_row("cv:1", "a b c d", "spanish", "commonvoice")) == ["CC0 1.0"]
+    assert commercial_ok(_row("ami:1", "a b c d", "conversational", "ami"))
+    assert not commercial_ok(_row("afrispeech:1", "a b c d", "nigerian", "afrispeech"))
+    assert not commercial_ok(_row("x:1", "a b c d", "nigerian", "mystery"))  # unknown is never clean
+    splice = M.row("a.flac", "t", 1.0, "afrispeech:7", "commands_splice", "commands", cmd_voice="tts:V")
+    assert row_licenses(splice)[1] == "CC BY-NC-SA 4.0"
+
+
+def test_mix_records_licences_and_adds_conversational_sets(tmp_path):
+    _licensed_world(tmp_path)
+    rep = mix.build(tmp_path, {"nigerian": 0.5, "spanish": 0.5, "conversational": 0.2})
+    assert rep["commercial_only"] is False
+    assert rep["licenses"]["ami"]["licenses"] == ["CC BY 4.0"]
+    assert rep["licenses"]["afrispeech"]["commercial_ok"] is False
+    assert rep["licenses"]["commands_splice"]["licenses"] == sorted(
+        ["CC0 1.0", "macOS system voices (Apple licence: personal, non-commercial use)"])
+    assert rep["groups"]["conversational"]["used_h"] > 0
+    assert M.read_jsonl(tmp_path / "dev_conversational.jsonl")
+    assert len(M.read_jsonl(tmp_path / "eval_ami.jsonl")) == 10
+    assert rep["eval"]["ami"]["clips"] == 10
+    assert any(r["source"] == "afrispeech" for r in M.read_jsonl(tmp_path / "train.jsonl"))
+
+
+def test_commercial_only_refuses_non_commercial_sources_everywhere(tmp_path):
+    _licensed_world(tmp_path)
+    rep = mix.build(tmp_path, {"nigerian": 0.5, "spanish": 0.5, "conversational": 0.2}, commercial_only=True)
+    written = [r for p in tmp_path.glob("*.jsonl") if p.name in {"train.jsonl", "dev.jsonl"}
+               or p.name.startswith(("dev_", "eval_")) for r in M.read_jsonl(p)]
+    assert written and {r["source"] for r in written} <= {"commonvoice", "ami", "librispeech_pc"}
+    assert not (tmp_path / "dev_nigerian.jsonl").exists()
+    assert not (tmp_path / "dev_commands.jsonl").exists()
+    assert rep["licenses"]["afrispeech"]["refused_rows"] == 190
+    assert rep["licenses"]["saa"]["refused_rows"] == 1
+    assert rep["licenses"]["commands_tts"]["refused_rows"] == 200
+    assert rep["licenses"]["commonvoice"]["refused_rows"] == 0
+    assert "CC0 / CC BY 4.0 only (--commercial-only)" in rep["checks"]
+    refused = next(w for w in rep["warnings"] if w.startswith("--commercial-only refused"))
+    assert all(s in refused for s in ("afrispeech", "saa", "commands_tts", "commands_splice"))
+    assert any("not commercial-clean" in w for w in rep["warnings"])
+    # Sources that are refused anyway are not reported as missing.
+    missing = next(w for w in rep["warnings"] if w.startswith("sources not built"))
+    assert "l2arctic" not in missing and "voxpopuli" in missing
+    saved = json.loads((tmp_path / "mix_report.json").read_text())
+    assert saved["licenses"]["ami"]["commercial_ok"] is True
+
+
+# -- yappy-0.1-beta training preset -----------------------------------------------------
+
+
+def _finetune_args(monkeypatch, *argv):
+    from finetune_parakeet import parse_args
+
+    monkeypatch.setattr(sys, "argv", ["finetune_parakeet.py", "--data", "d", *argv])
+    return parse_args()
+
+
+def test_release_preset_and_defaults(monkeypatch):
+    a = _finetune_args(monkeypatch, "--preset", "yappy-0.1-beta")
+    assert (a.lr, a.soup, a.run, a.batch_duration) == (2.5e-5, [3, 5], "yappy-0.1-beta", 2400)
+    a = _finetune_args(monkeypatch, "--preset", "yappy-0.1-beta", "--lr", "1e-5", "--run", "x")
+    assert (a.lr, a.run) == (1e-5, "x")
+    a = _finetune_args(monkeypatch)
+    assert (a.preset, a.lr, a.soup, a.run) == ("a100", 5e-5, [5], "yappy-0.1-beta")
+    assert _finetune_args(monkeypatch, "--soup", "0").soup == []
+    assert _finetune_args(monkeypatch, "--smoke").run == "yappy-0.1-beta_smoke"
+
+
+def test_pick_soup_only_when_it_beats_the_best_checkpoint():
+    from finetune_parakeet import pick_soup
+
+    soups = [{"k": 3, "val_wer": 0.101}, {"k": 5, "val_wer": 0.099}]
+    assert pick_soup(soups, 0.100)["k"] == 5
+    assert pick_soup(soups, 0.098) is None
+    assert pick_soup([{"k": 3, "val_wer": 0.09}, {"k": 5, "val_wer": 0.09}], 0.1)["k"] == 3  # tie: fewer
+    assert pick_soup([], 0.1) is None
+
+
+def test_conversational_validation_group(tmp_path):
+    from finetune_parakeet import dev_manifests, group_wers
+
+    for name in ("dev.jsonl", "dev_conversational.jsonl", "dev_native.jsonl"):
+        (tmp_path / name).write_text("")
+    assert [p.name for p in dev_manifests(tmp_path, None, 0)] == ["dev.jsonl", "dev_native.jsonl",
+                                                                  "dev_conversational.jsonl"]
+    out = group_wers({"val_wer": 0.2, "dev_conversational_val_wer/dataloader_idx_3": 0.15})
+    assert out == {"val_wer": 0.2, "conversational": 0.15}

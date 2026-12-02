@@ -33,27 +33,32 @@ struct ModelBundle: Sendable {
         self.url = url
     }
 
-    /// Where to look for the model, in order:
+    /// Bundle folder names, newest first: the open release, then the earlier lab model (still loads
+    /// until a `yappy-0.1-beta` export exists).
+    static let names = ["yappy-0.1-beta-coreml", "tier1_v1-coreml"]
+
+    /// Where to look for the model, in order (each location tries every name in `names`):
     /// 1. The folder chosen in Settings (`preferred`), then the `YAPPY_MODEL_PATH` environment variable
-    /// 2. `YappyModelPath` in Info.plist (`app/run.sh` points it at the repo's `exports/tier1_v1-coreml`)
-    /// 3. `Contents/Resources/Models/tier1_v1-coreml` inside the app (`run.sh --package` ships it there)
-    /// 4. `~/Library/Application Support/Yappy/Models/tier1_v1-coreml`
-    /// 5. `exports/tier1_v1-coreml` or `../exports/tier1_v1-coreml` from the working directory (`swift run`)
+    /// 2. `YappyModelPath` in Info.plist (`app/run.sh` points it at the repo's `exports/<name>`)
+    /// 3. `Contents/Resources/Models/<name>` inside the app (`run.sh --package` ships it there)
+    /// 4. `~/Library/Application Support/Yappy/Models/<name>`
+    /// 5. `exports/<name>` or `../exports/<name>` from the working directory (`swift run`)
     static func candidateURLs(preferred: String? = nil) -> [URL] {
         var paths: [String] = []
         if let preferred, !preferred.isEmpty { paths.append(preferred) }
         if let path = ProcessInfo.processInfo.environment["YAPPY_MODEL_PATH"] { paths.append(path) }
         if let path = Bundle.main.object(forInfoDictionaryKey: "YappyModelPath") as? String { paths.append(path) }
         var urls = paths.map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
-        if let resources = Bundle.main.resourceURL {
-            urls.append(resources.appending(path: "Models/tier1_v1-coreml"))
-        }
+        var folders: [URL] = []
+        if let resources = Bundle.main.resourceURL { folders.append(resources.appending(path: "Models")) }
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            urls.append(support.appending(path: "Yappy/Models/tier1_v1-coreml"))
+            folders.append(support.appending(path: "Yappy/Models"))
         }
         let cwd = URL(filePath: FileManager.default.currentDirectoryPath)
-        urls.append(cwd.appending(path: "exports/tier1_v1-coreml"))
-        urls.append(cwd.appending(path: "../exports/tier1_v1-coreml").standardizedFileURL)
+        folders += [cwd.appending(path: "exports"), cwd.appending(path: "../exports").standardizedFileURL]
+        for folder in folders {
+            urls += names.map { folder.appending(path: $0) }
+        }
         return urls
     }
 

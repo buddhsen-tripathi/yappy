@@ -7,6 +7,7 @@ On the training box (Linux, lots of disk):
     python -m yappy.tier1 voxpopuli      --root data/tier1
     python -m yappy.tier1 librispeech-pc --root data/tier1
     python -m yappy.tier1 saa            --root data/tier1 --saa-dir /data/speech-accent-archive
+    python -m yappy.tier1 ami            --root data/tier1 [--train-hours 60]   # AMI ihm, CC BY 4.0
 On the Mac (needs `say`): TTS command clips + the trailing-command bank, then rsync
 data/tier1/audio/commands + commands_train.jsonl + commands_bank.jsonl to the box:
     uv run python -m yappy.tier1 commands --root data/tier1
@@ -15,6 +16,8 @@ On the box, splice bank commands onto real accented training speech (no `say` ne
     python -m yappy.tier1 commands-splice --root data/tier1 --n 3000 --splice-from data/tier1/*_train.jsonl
 Then (any source may be missing; --strict fails if a target accent group is empty):
     python -m yappy.tier1 mix --root data/tier1 [--commands-frac 0.06] [--hours arabic=30] [--strict]
+For a release whose weights may be used commercially (yappy-0.1-beta): CC0 / CC BY 4.0 sources only
+    python -m yappy.tier1 mix --root data/tier1 --commercial-only
 
 Smoke data for the Colab dry run (public, no gated access, ~650 MB): LibriSpeech-PC dev-other as
 train, dev-clean as dev, plus commands_train.jsonl if it was copied into the root:
@@ -59,6 +62,9 @@ def main() -> None:
     s.add_argument("--dev-subset", default="dev-clean")
     s = p("saa")
     s.add_argument("--saa-dir", type=Path, required=True)
+    s = p("ami")
+    s.add_argument("--train-hours", type=float, default=0.0, help="cap AMI train hours (0 = all, ~80 h)")
+    s.add_argument("--min-words", type=int, default=2, help="drop shorter segments (after removing fillers)")
     s = p("commands")
     s.add_argument("--n-tts", type=int, default=2500)
     s.add_argument("--n-splice", type=int, default=1000)
@@ -75,6 +81,9 @@ def main() -> None:
     s.add_argument("--strict", action="store_true", help="fail if a target accent group has no data")
     s.add_argument("--commands-frac", type=float, default=0.06,
                    help="command clips as a share of the final mix (0 = repeat each clip twice)")
+    s.add_argument("--commercial-only", action="store_true",
+                   help="CC0 / CC BY 4.0 sources only (refuses AfriSpeech-200, L2-ARCTIC, Speech Accent Archive "
+                        "and macOS-TTS command clips); licences are recorded in mix_report.json")
     p("smoke-data")
     a = ap.parse_args()
     a.root.mkdir(parents=True, exist_ok=True)
@@ -97,6 +106,8 @@ def main() -> None:
         sources.build_librispeech_pc(a.root, tuple(a.train_subsets), a.dev_subset)
     elif a.cmd == "saa":
         sources.build_saa(a.root, a.saa_dir)
+    elif a.cmd == "ami":
+        sources.build_ami(a.root, a.train_hours, min_words=a.min_words)
     elif a.cmd == "commands":
         from yappy.tier1 import commands
 
@@ -116,7 +127,8 @@ def main() -> None:
         from yappy.tier1 import mix
 
         hours = {k: float(v) for k, v in (h.split("=") for h in a.hours)}
-        mix.build(a.root, hours, a.replay_frac, seed=a.seed, strict=a.strict, commands_frac=a.commands_frac or None)
+        mix.build(a.root, hours, a.replay_frac, seed=a.seed, strict=a.strict, commands_frac=a.commands_frac or None,
+                  commercial_only=a.commercial_only)
     elif a.cmd == "smoke-data":
         from yappy.tier1 import mix
 

@@ -3,8 +3,8 @@
 #   Preprocessor.mlmodelc  Encoder_v2.mlmodelc (int8)  Decoder.mlmodelc  JointDecisionv3.mlmodelc
 #   parakeet_v3_vocab.json
 #
-#   train/export_coreml.sh runs/tier1/.../tier1.nemo exports/tier1-coreml
-#   uv run yappy-bench --models parakeet-coreml:exports/tier1-coreml ...
+#   train/export_coreml.sh runs/yappy-0.1-beta/.../yappy-0.1-beta_best.nemo exports/yappy-0.1-beta-int8-coreml
+#   uv run yappy-bench --models parakeet-coreml:exports/yappy-0.1-beta-coreml ...
 #
 # macOS only (xcrun coremlcompiler). Uses FluidInference/mobius's converter at a pinned commit, in its own
 # env built from mobius's exact pins (coremltools 9.0b1, NeMo 2.3.1, torch 2.7.0), so the lab env is untouched.

@@ -9,9 +9,15 @@ Outputs (in ``<root>``):
   train.jsonl          accented groups at target hours + commands + clean replay
   dev.jsonl            all dev groups together: ``val_wer`` (best-checkpoint selection)
   dev_<group>.jsonl    per-group dev (nigerian, spanish, arabic, eastern_european, native,
-                       commands): logged as ``dev_<group>_val_wer`` at every validation
+                       conversational, commands): logged as ``dev_<group>_val_wer`` at every validation
   eval_<group>.jsonl   held-out speakers per accent group, for ``yappy-bench --eval-manifest``
-  mix_report.json      hours / clips / speakers per group, sources found, warnings, leak checks
+  eval_ami.jsonl       AMI's held-out test meetings (conversational native and L2 English)
+  mix_report.json      hours / clips / speakers per group, sources found and their licences,
+                       warnings, leak checks
+
+``commercial_only=True`` keeps only sources whose audio and transcripts are CC0 1.0 or CC BY 4.0
+(``sources.LICENSES``): AfriSpeech-200, L2-ARCTIC, the Speech Accent Archive and the macOS-TTS
+command clips are refused, in train, dev and eval alike, and the report says so per source.
 
 Command dev = TTS voices AND long phrasings held out of training (by hash): new voices, new wording.
 
@@ -28,13 +34,18 @@ import random
 from pathlib import Path
 
 from yappy.tier1 import manifest as M
+from yappy.tier1.sources import COMMERCIAL_OK, LICENSES, commercial_ok, row_licenses
 
 ACCENT_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2")
 TARGET_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european")  # what Yappy is for
-DEV_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "commands")
-KNOWN_SOURCES = ("afrispeech", "commonvoice", "l2arctic", "voxpopuli", "librispeech_pc", "saa")
-# Hours per accent group. Arabic is the thinnest source; it gets upsampled to at most MAX_REPEAT x.
-DEFAULT_HOURS = {"nigerian": 120.0, "spanish": 60.0, "arabic": 40.0, "eastern_european": 60.0, "other_l2": 15.0}
+# Sampled to target hours like the accent groups, but not an accent: AMI meetings (natural, unscripted
+# speech, native and L2 speakers), so dictation of everyday talk doesn't regress.
+MIX_GROUPS = (*ACCENT_GROUPS, "conversational")
+DEV_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "conversational", "commands")
+KNOWN_SOURCES = ("afrispeech", "commonvoice", "l2arctic", "voxpopuli", "librispeech_pc", "saa", "ami")
+# Hours per group. Arabic is the thinnest source; it gets upsampled to at most MAX_REPEAT x.
+DEFAULT_HOURS = {"nigerian": 120.0, "spanish": 60.0, "arabic": 40.0, "eastern_european": 60.0, "other_l2": 15.0,
+                 "conversational": 40.0}
 MAX_REPEAT = 3.0
 REPLAY_FRAC = 0.18  # clean native English, as a share of the final mix (spec: 15-20%)
 COMMANDS_REPEAT = 2
@@ -119,20 +130,29 @@ def _take_hours(rows: list[dict], hours: float, seed: int, max_repeat: float) ->
 def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float = REPLAY_FRAC,
           commands_repeat: int = COMMANDS_REPEAT, max_repeat: float = MAX_REPEAT, seed: int = 0,
           strict: bool = False, min_replay_hours: float = 0.0, commands_frac: float | None = None,
-          commands_max_repeat: float = COMMANDS_MAX_REPEAT) -> dict:
+          commands_max_repeat: float = COMMANDS_MAX_REPEAT, commercial_only: bool = False) -> dict:
     """``commands_frac`` (e.g. 0.06) sizes command clips as that share of the final mix (upsampled up
-    to ``commands_max_repeat`` x); otherwise every command clip is repeated ``commands_repeat`` times."""
+    to ``commands_max_repeat`` x); otherwise every command clip is repeated ``commands_repeat`` times.
+    ``commercial_only`` drops every row not licensed CC0 1.0 / CC BY 4.0 before anything else."""
     root = Path(root)
     hours = {**DEFAULT_HOURS, **(hours or {})}
     data, found = _load(root)
     for rows in data.values():
         M.assert_no_edacc(rows)
     warnings: list[str] = []
-    missing = [s for s in KNOWN_SOURCES if s not in found]
+    licenses = license_report(data, commercial_only)
+    if commercial_only:
+        data = {split: [r for r in rows if commercial_ok(r)] for split, rows in data.items()}
+        refused = sorted(s for s, v in licenses.items() if v["refused_rows"])
+        if refused:
+            warnings.append(f"--commercial-only refused (not CC0 / CC BY 4.0): {', '.join(refused)}")
+    missing = [s for s in KNOWN_SOURCES if s not in found
+               and not (commercial_only and LICENSES[s] not in COMMERCIAL_OK)]
     if missing:
         warnings.append(f"sources not built (skipped): {', '.join(missing)}")
-    if "commands" not in found:
-        warnings.append("no commands_train.jsonl: the mix has no command clips")
+    if not any(r["group"] == "commands" for r in data["train"]):
+        warnings.append("no usable command clips: the mix has no command training data"
+                        + (" (macOS-TTS clips are not commercial-clean)" if commercial_only else ""))
 
     cmd_rows = [r for r in data["train"] if r["group"] == "commands"]
     cmd_train, cmd_dev = split_commands(cmd_rows)
@@ -146,9 +166,10 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     dev = [r for r in data["dev"] if r["speaker"] not in eval_spk]
     M.assert_speaker_disjoint({"train": train, "dev": dev, "eval": data["eval"]})
 
-    report: dict = {"sources": found, "dropped_from_train": dict(dropped), "groups": {}}
+    report: dict = {"commercial_only": commercial_only, "sources": found, "licenses": licenses,
+                    "dropped_from_train": dict(dropped), "groups": {}}
     mix: list[dict] = []
-    for i, g in enumerate(ACCENT_GROUPS):
+    for i, g in enumerate(MIX_GROUPS):
         pool = [r for r in train if r["group"] == g]
         rows, factor = _take_hours(pool, hours.get(g, 0.0), seed + i, max_repeat)
         mix += rows
@@ -209,7 +230,7 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     M.write_jsonl(root / "train.jsonl", mix)
 
     dev_rows: list[dict] = []
-    for g in (*ACCENT_GROUPS, "native", "commands"):
+    for g in (*ACCENT_GROUPS, "native", "conversational", "commands"):
         rs = sorted((r for r in dev if r["group"] == g), key=lambda r: M.bucket(r["audio_filepath"]))
         rs = M.cap_per_speaker(rs, 20 if g != "commands" else 60)[:DEV_PER_GROUP]
         dev_rows += rs
@@ -232,6 +253,12 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
         else:
             path.unlink(missing_ok=True)
             warnings.append(f"no held-out eval for {g}")
+    ami = [r for r in data["eval"] if r["source"] == "ami"]
+    if ami:
+        M.write_jsonl(root / "eval_ami.jsonl", ami)
+        evals["ami"] = {"clips": len(ami), "hours": round(M.hours(ami), 2), "speakers": len({r["speaker"] for r in ami})}
+    else:
+        (root / "eval_ami.jsonl").unlink(missing_ok=True)
 
     # Final leak check on what was actually written: counted, reported, and required to be zero.
     held_out = dev_rows + data["eval"]
@@ -255,8 +282,27 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
                "leaks": leaks,
                "checks": ["no EdAcc", "speaker-disjoint train/dev/eval", "no shared 4+ word sentences",
                           "no shared L2-ARCTIC prompts", "command dev voices never in train"]}
+    if commercial_only:  # belt and braces: nothing written may carry another licence
+        bad = [r["audio_filepath"] for r in mix + dev_rows + data["eval"] if not commercial_ok(r)]
+        assert not bad, f"--commercial-only leak: {bad[:5]}"
+        report["checks"].append("CC0 / CC BY 4.0 only (--commercial-only)")
     (root / "mix_report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     for w in warnings:
         print(f"  WARNING: {w}", flush=True)
     return report
+
+
+def license_report(data: dict[str, list[dict]], commercial_only: bool) -> dict[str, dict]:
+    """Per source: its licence(s), whether ``--commercial-only`` allows it, and rows kept / refused."""
+    out: dict[str, dict] = {}
+    for rows in data.values():
+        for r in rows:
+            s = out.setdefault(r["source"], {"licenses": set(), "commercial_ok": True, "rows": 0, "refused_rows": 0})
+            s["licenses"].update(row_licenses(r))
+            ok = commercial_ok(r)
+            s["commercial_ok"] &= ok
+            s["rows"] += 1
+            s["refused_rows"] += commercial_only and not ok
+    return {k: v | {"licenses": sorted(v["licenses"])} for k, v in sorted(out.items())}
+

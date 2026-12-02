@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Convert a NeMo Parakeet-TDT checkpoint (.nemo) to the parakeet-mlx format (config.json + model.safetensors).
 
-    python train/export_mlx.py runs/tier1/.../tier1.nemo exports/tier1-mlx
-    uv run yappy-bench --models parakeet-mlx:exports/tier1-mlx ...
+    python train/export_mlx.py runs/yappy-0.1-beta/.../yappy-0.1-beta_best.nemo exports/yappy-0.1-beta-mlx
+    uv run yappy-bench --models parakeet-mlx:exports/yappy-0.1-beta-mlx ...
 
 Needs only torch, safetensors, pyyaml and omegaconf (no NeMo, no MLX), so it runs on the
 GPU box or on the Mac.

@@ -23,7 +23,8 @@ from yappy.tier1 import manifest as M  # noqa: E402
 from yappy.tier1.punct import project  # noqa: E402
 
 DEFAULT = ("voxpopuli_train.jsonl", "voxpopuli_dev.jsonl", "l2arctic_train.jsonl",
-           "afrispeech_train.jsonl", "afrispeech_dev.jsonl")
+           "afrispeech_train.jsonl", "afrispeech_dev.jsonl",
+           "ami_train.jsonl", "ami_dev.jsonl")  # AMI: ALL CAPS, no punctuation (sources.ami_text)
 BASE = "nvidia/parakeet-tdt-0.6b-v3"
 
 

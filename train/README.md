@@ -1,22 +1,29 @@
-# Tier-1 fine-tune runbook
+# Fine-tune runbook (yappy-0.1-beta)
 
-Base: `nvidia/parakeet-tdt-0.6b-v3`. Goal: lower accented WER (Nigerian, Spanish, Arabic, Eastern
-European) and put "Yappy" + the command phrases into the model, without losing clean-English accuracy.
+Base: `nvidia/parakeet-tdt-0.6b-v3` (CC BY 4.0). Goal: lower accented WER (Nigerian, Spanish, Arabic,
+Eastern European) without losing clean-English or conversational accuracy.
+
+**The release, `yappy-0.1-beta`, trains only on CC0 1.0 / CC BY 4.0 data:** build with
+`mix --commercial-only` and train with `--preset yappy-0.1-beta`. The other sources below are still
+supported for lab experiments, but a model trained on them can't be released under CC BY 4.0
+(see [docs/MODEL_CARD.md](../docs/MODEL_CARD.md)).
 
 **Nothing here trains on the Mac.** The Mac builds the synthetic command clips (`say`), exports CoreML
 and re-runs the bake-off. Everything else runs on the GPU box.
 
 ## 0. Access you need
 
-| source | how | used for |
-|---|---|---|
-| AfriSpeech-200 | accept terms at huggingface.co/datasets/intronhealth/afrispeech-200, `hf auth login` | Nigerian train / dev / **eval** |
-| Common Voice English | download from the Mozilla Data Collective (no longer on HF), unpack | accented + native train, accented eval |
-| L2-ARCTIC | full corpus on Kaggle now: `kaggle datasets download omzack/l2arctic-speech-corpus --unzip` (or TAMU) | Arabic / Spanish train, Arabic eval (1 speaker) |
-| VoxPopuli en_accented | public (HF) | Spanish / E. European eval only |
-| LibriSpeech + LibriSpeech-PC | public (openslr 12 + 145) | punctuated clean replay |
-| Speech Accent Archive | Kaggle `rtatman/speech-accent-archive` | Arabic / Nigerian eval only |
-| EdAcc | — | **never**: bake-off eval only. The builders refuse it. |
+| source | licence | how | used for |
+|---|---|---|---|
+| Common Voice English | CC0 1.0 | download from the Mozilla Data Collective (no longer on HF), unpack | accented + native train, accented eval |
+| VoxPopuli en_accented | CC0 1.0 | public (HF) | Spanish / E. European / other L2, split by speaker |
+| LibriSpeech + LibriSpeech-PC | CC BY 4.0 | public (openslr 12 + 145) | punctuated clean replay |
+| AMI Meetings (ihm) | CC BY 4.0 | public (HF `edinburghcstr/ami`) | conversational train, `dev_conversational`, `eval_ami` |
+| AfriSpeech-200 | CC BY-NC-SA 4.0 (lab only) | accept terms at huggingface.co/datasets/intronhealth/afrispeech-200, `hf auth login` | Nigerian train / dev / **eval** |
+| L2-ARCTIC | CC BY-NC 4.0 (lab only) | full corpus on Kaggle now: `kaggle datasets download omzack/l2arctic-speech-corpus --unzip` (or TAMU) | Arabic / Spanish train, Arabic eval (1 speaker) |
+| Speech Accent Archive | CC BY-NC-SA 2.0 (lab only) | Kaggle `rtatman/speech-accent-archive` | Arabic / Nigerian eval only |
+| command clips | macOS voices: personal, non-commercial (lab only) | `python -m yappy.tier1 commands` on a Mac | command train / dev |
+| EdAcc | CC BY-SA 4.0 | — | **never**: bake-off eval only. The builders refuse it. |
 
 Every source is optional: `mix` builds from what exists and lists what's missing and which groups are thin
 in `mix_report.json` (`--strict` makes an empty target group an error).
@@ -32,9 +39,11 @@ in `mix_report.json` (`--strict` makes an empty target group an error).
 - **Real fix:** collect Arabic-speaker recordings. A Common Voice MDC download with Arabic accent
   labels may add a little.
 
-**Licences.** L2-ARCTIC, AfriSpeech-200 (CC BY-NC-SA) and Speech Accent Archive are non-commercial.
-Check this before shipping a model trained on them; Common Voice, VoxPopuli and LibriSpeech are
-commercial-friendly.
+**Licences.** `yappy.tier1.sources.LICENSES` is the table above in code. `mix --commercial-only`
+drops every row that isn't CC0 1.0 / CC BY 4.0 (spliced command clips count the TTS voice and the
+spliced speech), and `mix_report.json` records each source's licence and how many rows were refused.
+Without the command clips the release has no command training data. Commands then rely on decoding-time
+phrase boosting until a CC0 / CC BY command set exists.
 
 ## 1. Data (GPU box, ~150 GB disk)
 
@@ -47,7 +56,12 @@ python -m yappy.tier1 l2arctic       --root $R --l2-dir /data/l2arctic --workers
 python -m yappy.tier1 voxpopuli      --root $R
 python -m yappy.tier1 librispeech-pc --root $R
 python -m yappy.tier1 saa            --root $R --saa-dir /data/speech-accent-archive
+python -m yappy.tier1 ami            --root $R [--train-hours 60]
+python train/repunctuate.py --root $R   # AMI / VoxPopuli / L2-ARCTIC / AfriSpeech: base-model casing + punctuation
 ```
+
+For `yappy-0.1-beta`, skip AfriSpeech, L2-ARCTIC, the Speech Accent Archive and the command clips (the
+mix would refuse them anyway).
 
 Commands, on the Mac (macOS voices, ~20 min CPU). For the spliced clips, copy the accented train
 manifests and their audio back first, or skip `--splice-from` for TTS-only:
@@ -61,8 +75,10 @@ rsync -a data/tier1/audio/commands data/tier1/commands_train.jsonl gpu:~/yappy/d
 Then the mix (fails on any EdAcc row, speaker overlap or shared sentence):
 
 ```bash
-python -m yappy.tier1 mix --root $R            # defaults: NG 120 h, ES 60, AR 40, EE 60, other L2 15, replay 18%
-cat $R/mix_report.json
+python -m yappy.tier1 mix --root $R --commercial-only   # the release: CC0 / CC BY 4.0 only
+python -m yappy.tier1 mix --root $R                     # lab: every source
+# defaults: NG 120 h, ES 60, AR 40, EE 60, other L2 15, conversational 40, replay 18%
+cat $R/mix_report.json                                  # hours, licences, refused rows, leak checks
 ```
 
 Splits:
@@ -70,9 +86,10 @@ Splits:
   splits, with any overlap removed.
 - **L2-ARCTIC.** Also prompt-disjoint, because every speaker reads the same sentences. Held out:
   YBAA (Arabic) and NJS (Spanish); change with `--eval-speakers`.
-- **Dev:** `dev.jsonl` plus `dev_{nigerian,spanish,arabic,eastern_european,native,commands}.jsonl`.
-  Commands dev uses TTS voices held out of training.
-- **Expanded held-out eval:** `eval_{nigerian,arabic,spanish,eastern_european}.jsonl`.
+- **Dev:** `dev.jsonl` plus `dev_{nigerian,spanish,arabic,eastern_european,native,conversational,commands}.jsonl`.
+  Commands dev uses TTS voices held out of training; conversational dev is AMI's dev meetings.
+- **Expanded held-out eval:** `eval_{nigerian,arabic,spanish,eastern_european}.jsonl`, plus
+  `eval_ami.jsonl` (AMI test meetings).
   - Nigerian: AfriSpeech NG test, CV and SAA.
   - Arabic: L2-ARCTIC held-out speakers, CV and SAA.
 
@@ -95,23 +112,24 @@ This uses 2k clips and 60 steps. It validates before and after training, writes 
 Then check that the export works on the smoke `.nemo`:
 
 ```bash
-python train/export_mlx.py runs/tier1_smoke/*/tier1_smoke_best.nemo /tmp/smoke-mlx
+python train/export_mlx.py runs/yappy-0.1-beta_smoke/*/yappy-0.1-beta_smoke_best.nemo /tmp/smoke-mlx
 ```
 
 ## 3. Full run (B300)
 
 ```bash
-python train/finetune_parakeet.py --data $R --preset b300 --epochs 3 --run tier1_v1 [--wandb yappy]
+python train/finetune_parakeet.py --data $R --preset yappy-0.1-beta --epochs 3 [--wandb yappy]
 ```
 
-Settings:
-- bf16-mixed;
-- AdamW at lr 5e-5, with 5% warm-up and cosine decay to 1e-6;
+Settings (`--preset yappy-0.1-beta`; any flag on the command line wins):
+- b300 batches, bf16-mixed;
+- AdamW at **lr 2.5e-5** (lab presets: 5e-5), with 5% warm-up and cosine decay to 1e-6;
 - BatchNorm frozen;
 - SpecAugment kept from the base config;
-- validation and checkpointing about 10 times per run, keeping the top 3 by `val_wer`;
-- at the end the **best** `val_wer` checkpoint (not the last step) is reloaded, re-validated and exported
-  as `tier1_v1_best.nemo`, with `best.json` recording its step and scores.
+- validation and checkpointing about 10 times per run, keeping the top 5 by `val_wer`;
+- at the end the **best** `val_wer` checkpoint (not the last step) is reloaded and re-validated. Then
+  the top-3 and top-5 checkpoint averages are each validated (`--soup 3 5`), and the best of the three
+  is exported as `yappy-0.1-beta_best.nemo`. `best.json` records which was picked and all the scores.
 
 Re-running the same command resumes from the last checkpoint.
 
@@ -129,15 +147,27 @@ Knobs: `--lr`, `--epochs` or `--max-steps`, `--batch-duration` (seconds of audio
 ## 4. Back on the Mac
 
 ```bash
-python train/export_mlx.py tier1_v1_best.nemo exports/tier1-mlx          # light, seconds
-train/export_coreml.sh     tier1_v1_best.nemo exports/tier1-coreml       # HEAVY (~6 GB RAM): run alone
-uv run yappy-bench --models parakeet-coreml:exports/tier1-coreml parakeet-tdt-0.6b-v3-coreml \
-    --run tier1_v1 --boost-wer --eval-manifest data/tier1/eval_*.jsonl
+N=yappy-0.1-beta_best.nemo
+python train/export_mlx.py $N exports/yappy-0.1-beta-mlx                     # light, seconds
+train/export_coreml.sh     $N exports/yappy-0.1-beta-int8-coreml             # HEAVY (~6 GB RAM): run alone
+PY=~/.cache/yappy/mobius-venv311/bin/python                                  # 4-bit FFN palettes (each step alone)
+$PY train/compact_encoder.py trace    $N /tmp/yappy-compact
+$PY train/compact_encoder.py compress /tmp/yappy-compact
+$PY train/compact_encoder.py bundle   /tmp/yappy-compact exports/yappy-0.1-beta-int8-coreml exports/yappy-0.1-beta-coreml
+uv run yappy-bench --models parakeet-coreml:exports/yappy-0.1-beta-coreml parakeet-tdt-0.6b-v3-coreml \
+    --run yappy-0.1-beta --boost-wer --eval-manifest data/tier1/eval_*.jsonl
+uv run yappy-bench --public --run yappy-0.1-beta-public \
+    --models parakeet-coreml:exports/yappy-0.1-beta-coreml parakeet-tdt-0.6b-v3-coreml
 ```
+
+`exports/yappy-0.1-beta-coreml` is the name the app looks for first. Until it exists, the app keeps
+loading `exports/tier1_v1-coreml`. Paste `results/yappy-0.1-beta-public/public_report.md` into the
+README and the model card.
 
 What counts as a win:
 - **Accented WER** goes down on the EdAcc bake-off set and on the expanded eval sets.
-- **Native WER** (EdAcc native group, LibriSpeech dev-clean in `dev.jsonl`) gets no worse.
+- **Native and conversational WER** (EdAcc native group, LibriSpeech, AMI `dev_conversational` /
+  `eval_ami`) get no worse.
 - **Commands** score better on the "Yappy …" synthetic eval with boosting off, while false triggers
   stay at 0.
 - **Phantom "yappy"** count in dictation does not go up.

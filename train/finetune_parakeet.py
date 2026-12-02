@@ -7,21 +7,27 @@ NOT on the Mac.
     # 1. smoke (Colab A100, ~10 min): 2k clips, 60 steps, validates before and after, exports the best .nemo
     python train/finetune_parakeet.py --data data/tier1 --smoke
 
-    # 2. full run (B300)
-    python train/finetune_parakeet.py --data data/tier1 --preset b300 --epochs 3 --run tier1_v1
+    # 2. the yappy-0.1-beta release run (B300; data built with `yappy.tier1 mix --commercial-only`)
+    python train/finetune_parakeet.py --data data/tier1 --preset yappy-0.1-beta --epochs 3
+
+    # any other full run: a hardware preset, defaults below
+    python train/finetune_parakeet.py --data data/tier1 --preset b300 --epochs 3 --run my_run
 
 What it does
   * starts from the released checkpoint (native TDT loss: the model's own RNNT/TDT loss and decoder)
   * bf16 mixed precision
   * BatchNorm frozen (FastConformer conv modules): eval mode every step + no grads, so small, accent-skewed
     batches can't drift the running statistics the rest of the network was trained against
-  * AdamW, lr 5e-5, cosine decay to 1e-6 after a linear warm-up
+  * AdamW, lr 5e-5 (2.5e-5 for yappy-0.1-beta), cosine decay to 1e-6 after a linear warm-up
   * dynamic duration batches (lhotse) or classic fixed-size batches (--loader classic)
   * NeMo exp_manager: TensorBoard, top-3 checkpoints by val_wer, auto-resume
   * validation = a list of dev sets: dev.jsonl (all groups; its WER is ``val_wer``, which picks the best
     checkpoint) + every dev_<group>.jsonl the mix wrote (nigerian, spanish, arabic, eastern_european,
-    native, commands), each logged as ``dev_<group>_val_wer``, plus ``val_wer_accented_macro`` (mean of
-    the four target accents). A per-group table is printed at every validation.
+    native, conversational (AMI dev meetings), commands), each logged as ``dev_<group>_val_wer``, plus
+    ``val_wer_accented_macro`` (mean of the four target accents). A per-group table is printed at every
+    validation, so accent gains can be weighed against conversational native WER and commands.
+  * checkpoint averaging ("soup"): the mean of the top-K val_wer checkpoints for each K in --soup
+    (yappy-0.1-beta: top-3 and top-5); the best of those and the single best checkpoint is exported
   * validates before training (baseline); after training it reloads the BEST val_wer checkpoint (not
     the last step), re-validates it and exports that as <run>_best.nemo + best.json
 
@@ -40,7 +46,7 @@ import random
 from pathlib import Path
 
 BASE = "nvidia/parakeet-tdt-0.6b-v3"
-VAL_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "commands")
+VAL_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "conversational", "commands")
 ACCENTED = ("nigerian", "spanish", "arabic", "eastern_european")
 
 # Seconds of audio per batch (lhotse) / clips per batch (classic). bf16, 0.6B params, clips <= 20 s.
@@ -48,7 +54,13 @@ PRESETS = {
     "smoke": {"batch_duration": 240, "batch_size": 8, "num_workers": 4, "devices": 1},
     "a100": {"batch_duration": 900, "batch_size": 32, "num_workers": 8, "devices": -1},
     "b300": {"batch_duration": 2400, "batch_size": 96, "num_workers": 16, "devices": -1},
+    # The open release: b300 hardware, a gentler lr (stay close to the base model on native and
+    # conversational speech), BatchNorm frozen (always), top-3 and top-5 checkpoint averages tried.
+    "yappy-0.1-beta": {"batch_duration": 2400, "batch_size": 96, "num_workers": 16, "devices": -1,
+                       "lr": 2.5e-5, "soup": [3, 5], "run": "yappy-0.1-beta"},
 }
+# Used when neither the command line nor the preset sets them.
+DEFAULTS = {"lr": 5e-5, "soup": [5], "run": "yappy-0.1-beta"}
 
 
 def parse_args() -> argparse.Namespace:
@@ -56,11 +68,11 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--data", type=Path, required=True, help="folder with train.jsonl and dev.jsonl (yappy.tier1 mix)")
     ap.add_argument("--init", default=BASE, help="HF model name or a local .nemo to start from")
     ap.add_argument("--out", type=Path, default=Path("runs"))
-    ap.add_argument("--run", default="tier1")
+    ap.add_argument("--run", default=None, help="run / export name (default: yappy-0.1-beta)")
     ap.add_argument("--preset", choices=PRESETS, default="a100")
     ap.add_argument("--smoke", action="store_true", help="tiny dry run: 2k clips, 60 steps, preset 'smoke'")
     ap.add_argument("--loader", choices=["lhotse", "classic"], default="lhotse")
-    ap.add_argument("--lr", type=float, default=5e-5)
+    ap.add_argument("--lr", type=float, default=None, help="peak lr (default 5e-5; 2.5e-5 in yappy-0.1-beta)")
     ap.add_argument("--min-lr", type=float, default=1e-6)
     ap.add_argument("--weight-decay", type=float, default=1e-3)
     ap.add_argument("--warmup-frac", type=float, default=0.05)
@@ -76,15 +88,23 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--no-spec-augment", action="store_true")
     ap.add_argument("--wandb", default="", help="W&B project name (optional)")
     ap.add_argument("--seed", type=int, default=1234)
-    ap.add_argument("--soup", type=int, default=5,
-                    help="also try the weight average of the top-K val_wer checkpoints; it is exported only "
-                         "if it validates better than the single best checkpoint (0 or 1 = off)")
-    a = ap.parse_args()
+    ap.add_argument("--soup", type=int, nargs="+", default=None,
+                    help="also try the weight average of the top-K val_wer checkpoints, for each K given "
+                         "(e.g. 3 5); one is exported only if it validates better than the single best "
+                         "checkpoint (0 or 1 = off; default 5, yappy-0.1-beta: 3 5)")
+    return resolve(ap.parse_args())
+
+
+def resolve(a: argparse.Namespace) -> argparse.Namespace:
+    """Fill unset options: command line, then the preset, then DEFAULTS."""
     if a.smoke:
-        a.preset, a.run = "smoke", a.run + "_smoke"
-    for k, v in PRESETS[a.preset].items():
+        a.preset = "smoke"
+    for k, v in {**DEFAULTS, **PRESETS[a.preset]}.items():
         if not getattr(a, k, None):
             setattr(a, k, v)
+    a.soup = sorted({k for k in a.soup if k > 1})
+    if a.smoke:
+        a.run += "_smoke"
     return a
 
 
@@ -242,7 +262,7 @@ def main() -> None:
         "wandb_logger_kwargs": {"project": a.wandb, "name": a.run} if a.wandb else None,
         "create_checkpoint_callback": True,
         "checkpoint_callback_params": {
-            "monitor": "val_wer", "mode": "min", "save_top_k": max(3, a.soup), "save_last": True,
+            "monitor": "val_wer", "mode": "min", "save_top_k": max([3, *a.soup]), "save_last": True,
             "always_save_nemo": True, "save_best_model": True, "filename": f"{a.run}--{{val_wer:.4f}}-{{step}}",
         },
         "resume_if_exists": not a.smoke, "resume_ignore_no_checkpoint": True,
@@ -266,28 +286,38 @@ def main() -> None:
               flush=True)
 
     # Checkpoint averaging ("soup"): free at inference time; kept only if it validates better.
-    selected, soup = "best_checkpoint", None
-    paths = top_checkpoints(trainer, a.soup) if a.soup > 1 else []
-    if len(paths) > 1:
-        best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    selected, soups = "best_checkpoint", []
+    ranked = top_checkpoints(trainer, max(a.soup)) if a.soup else []
+    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()} if len(ranked) > 1 else None
+    winner = None
+    for k in a.soup:
+        paths = ranked[:k]
+        if len(paths) < k:
+            print(f"only {len(paths)} checkpoints on disk: skipping the top-{k} average", flush=True)
+            continue
         model.load_state_dict(average_checkpoints(paths), strict=True)
-        print(f"validating the average of the top {len(paths)} checkpoints:", flush=True)
+        print(f"validating the average of the top {k} checkpoints:", flush=True)
         trainer.validate(model)
-        soup_groups = per_group.history[-1]
-        soup = {"checkpoints": paths, "val_wer": float(soup_groups["val_wer"]), "groups": soup_groups}
-        if soup["val_wer"] < final:
-            selected, final_groups, final = "soup", soup_groups, soup["val_wer"]
+        groups = per_group.history[-1]
+        soups.append({"k": k, "checkpoints": paths, "val_wer": float(groups["val_wer"]), "groups": groups})
+    if soups:
+        winner = pick_soup(soups, final)
+        if winner is not None:
+            selected, final_groups, final = f"soup_top{winner['k']}", winner["groups"], winner["val_wer"]
+            model.load_state_dict(average_checkpoints(winner["checkpoints"]), strict=True)
         else:
             model.load_state_dict(best_state, strict=True)
-        print(f"soup val_wer {soup['val_wer']:.4f} vs best checkpoint {best_wer:.4f}: exporting {selected}",
-              flush=True)
+        print(f"soups {[(s['k'], round(s['val_wer'], 4)) for s in soups]} vs best checkpoint {best_wer:.4f}: "
+              f"exporting {selected}", flush=True)
+    soup = winner
 
     nemo_path = Path(log_dir) / f"{a.run}_best.nemo"
     if trainer.is_global_zero:
         model.save_to(str(nemo_path))
         (Path(log_dir) / "best.json").write_text(json.dumps({
             "nemo": str(nemo_path), "checkpoint": best_path, "step": best_step,
-            "val_wer": final, "val_wer_at_checkpoint": best_wer, "selected": selected, "soup": soup,
+            "val_wer": final, "val_wer_at_checkpoint": best_wer, "selected": selected, "soup": soup, "soups": soups,
+            "lr": a.lr, "preset": a.preset,
             "best": final_groups, "baseline": baseline,
         }, indent=1))
         (Path(log_dir) / "val_history.json").write_text(json.dumps(per_group.history, indent=1))
@@ -296,6 +326,12 @@ def main() -> None:
         if a.smoke:
             smoke_checks(model, dev_ms[0], nemo_path)
     trainer.strategy.barrier()
+
+
+def pick_soup(soups: list[dict], best_wer: float) -> dict | None:
+    """The averaged model to export: lowest val_wer, and only if it beats the single best checkpoint."""
+    top = min(soups, key=lambda s: (s["val_wer"], s["k"]), default=None)
+    return top if top is not None and top["val_wer"] < best_wer else None
 
 
 def load_best(trainer, model) -> tuple[str, float, int | None]:

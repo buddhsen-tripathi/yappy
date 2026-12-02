@@ -15,6 +15,9 @@ in one flat ``<root>`` so the relative audio paths have no ``..``.
   librispeech_pc  native (replay, punctuated)              train-clean-* = train, dev-clean = dev
   saa             arabic, nigerian, spanish, e. european   eval only (Speech Accent Archive:
                                                            one paragraph, many speakers)
+  ami             conversational (meetings, ihm mics)      official train / validation(=dev) / test(=eval)
+
+Every source's licence is in ``LICENSES``; ``mix --commercial-only`` keeps only CC0 / CC BY 4.0.
 
 EdAcc never appears here. It stays the bake-off's eval set.
 """
@@ -29,6 +32,42 @@ from functools import partial
 from pathlib import Path
 
 from yappy.tier1 import manifest as M
+
+# ----------------------------------------------------------------------------
+# Licences (of the audio AND transcripts a source contributes)
+# ----------------------------------------------------------------------------
+
+CC0, CC_BY = "CC0 1.0", "CC BY 4.0"
+COMMERCIAL_OK = frozenset({CC0, CC_BY})
+APPLE_TTS = "macOS system voices (Apple licence: personal, non-commercial use)"
+LICENSES = {
+    "afrispeech": "CC BY-NC-SA 4.0",
+    "commonvoice": CC0,
+    "l2arctic": "CC BY-NC 4.0",
+    "voxpopuli": CC0,
+    "librispeech_pc": CC_BY,  # LibriSpeech audio + LibriSpeech-PC punctuated manifests
+    "saa": "CC BY-NC-SA 2.0",
+    "ami": CC_BY,
+    "commands_tts": APPLE_TTS,
+    "commands_splice": APPLE_TTS,  # bank commands are TTS too; the spliced speech adds its own licence
+}
+# Speaker-id prefix -> source, for spliced command clips (they carry the real speech's speaker).
+SPEAKER_SOURCE = {"afrispeech": "afrispeech", "cv": "commonvoice", "l2arctic": "l2arctic",
+                  "voxpopuli": "voxpopuli", "librispeech": "librispeech_pc", "saa": "saa", "ami": "ami"}
+
+
+def row_licenses(r: dict) -> list[str]:
+    """Every licence a manifest row is bound by (unknown sources say so, and are not commercial-clean)."""
+    out = [LICENSES.get(r["source"], f"unknown ({r['source']})")]
+    if r["source"] == "commands_splice":
+        under = SPEAKER_SOURCE.get(str(r.get("speaker", "")).split(":")[0])
+        out.append(LICENSES[under] if under else f"unknown speech ({r.get('speaker')})")
+    return out
+
+
+def commercial_ok(r: dict) -> bool:
+    return all(l in COMMERCIAL_OK for l in row_licenses(r))
+
 
 # ----------------------------------------------------------------------------
 # Shared
@@ -563,3 +602,107 @@ def build_saa(root: Path, saa_dir: Path) -> dict[str, list[dict]]:
         if d:
             out.append(M.row(rel, SAA_TEXT, d, f"saa:{r.get('speakerid') or src.stem}", "saa", g, l1=lang))
     return _save(root, "saa", _dev_eval_by_speaker(out, "saa"))
+
+
+# ----------------------------------------------------------------------------
+# AMI Meetings, ihm (close-talk headset mics): conversational English, CC BY 4.0
+# ----------------------------------------------------------------------------
+
+AMI_REPO = "edinburghcstr/ami"
+_AMI_SPLITS = {"train": "train", "validation": "dev", "test": "eval"}
+# Backchannels and hesitations. Dictation should drop them, so they come out of the targets (the
+# audio keeps them); a segment that was only fillers is dropped.
+AMI_FILLERS = {"um", "uh", "umm", "uhm", "hmm", "mm", "mmm", "mm-hmm", "uh-huh", "huh", "er", "erm", "ah", "eh"}
+_AMI_I = re.compile(r"\bi(?=$|\s|')")  # "i", "i'm", "i've": lower-cased AMI text loses the pronoun's capital
+
+
+def ami_text(raw: str, min_words: int = 2) -> str | None:
+    """AMI's ALL-CAPS, unpunctuated transcript -> lower case without fillers ("I" restored), or None.
+
+    The result is what ``train/repunctuate.py`` projects the base model's casing and punctuation onto
+    (kept as ``text_orig``); until then the row's ``text`` is the sentence-cased fallback.
+    """
+    words = [w for w in raw.lower().split() if w.strip(".,?!") not in AMI_FILLERS]
+    if len(words) < min_words:
+        return None
+    return M.clean_text(_AMI_I.sub("I", " ".join(words)))
+
+
+def _ami_rows(meta: list[dict], min_words: int) -> list[dict]:
+    from yappy.tier1.punct import project
+
+    rows = []
+    for r in meta:
+        text = ami_text(r["text"] or "", min_words)
+        if not text or not M.MIN_SEC <= r["end_time"] - r["begin_time"] <= M.MAX_SEC:
+            continue
+        rows.append(M.row(Path("audio/ami") / f"{r['audio_id']}.flac", project(text, "")[0], 0.0,
+                          f"ami:{r['speaker_id']}", "ami", "conversational", text_orig=text,
+                          meeting=r["meeting_id"], _loc=r["_loc"], _sec=r["end_time"] - r["begin_time"]))
+    return rows
+
+
+def build_ami(root: Path, train_hours: float = 0.0, per_speaker: int = 400, min_words: int = 2,
+              shards: list[str] | None = None) -> dict[str, list[dict]]:
+    """AMI ihm from the Hub parquet: official train / validation (dev) / test (eval) meetings.
+
+    Reads the text columns first, then only the row groups holding the chosen segments (like
+    VoxPopuli), so ``train_hours`` (0 = everything, ~80 h) bounds the download. AMI's ASR partition
+    keeps speakers apart; any speaker still shared is dropped from train (and from dev, vs eval).
+    Run ``train/repunctuate.py --manifests ami_train.jsonl ami_dev.jsonl`` on the GPU box afterwards
+    so the targets carry Parakeet's casing and punctuation.
+    """
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfFileSystem
+
+    fs = HfFileSystem()
+    shards = shards if shards is not None else sorted(fs.glob(f"datasets/{AMI_REPO}/ihm/*.parquet"))
+    meta: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for si, s in enumerate(shards):
+        split = _AMI_SPLITS.get(Path(s).name.split("-")[0])
+        if split is None:
+            continue
+        pf = pq.ParquetFile(fs.open(s))
+        cols = ["meeting_id", "audio_id", "text", "begin_time", "end_time", "speaker_id"]
+        for rg in range(pf.metadata.num_row_groups):
+            meta[split] += [r | {"_loc": (si, rg)} for r in pf.read_row_group(rg, columns=cols).to_pylist()]
+    chosen: dict[str, list[dict]] = {}
+    for split, rs in meta.items():
+        rows = M.cap_per_speaker(_ami_rows(rs, min_words), per_speaker) if split == "train" else _ami_rows(rs, min_words)
+        if split == "train" and train_hours:
+            rows.sort(key=lambda r: M.bucket(r["audio_filepath"]))
+            keep, h = [], 0.0
+            for r in rows:
+                if h >= train_hours:
+                    break
+                keep.append(r)
+                h += r["_sec"] / 3600
+            rows = keep
+        chosen[split] = rows
+    want: dict[tuple, dict[str, tuple[str, dict]]] = {}
+    for split, rows in chosen.items():
+        for r in rows:
+            r.pop("_sec")
+            want.setdefault(r.pop("_loc"), {})[Path(r["audio_filepath"]).stem] = (split, r)
+    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
+    for (si, rg), by_id in sorted(want.items()):
+        for x in pq.ParquetFile(fs.open(shards[si])).read_row_group(rg, columns=["audio_id", "audio"]).to_pylist():
+            hit = by_id.get(x["audio_id"])
+            if hit is None:
+                continue
+            split, r = hit
+            try:
+                d = M.convert(x["audio"]["bytes"], root / r["audio_filepath"])
+            except Exception as e:  # noqa: BLE001  (one undecodable segment must not sink the build)
+                print(f"  skip {x['audio_id']}: {e}", flush=True)
+                d = None
+            if d:
+                out[split].append({**r, "duration": round(d, 3)})
+    eval_spk = {r["speaker"] for r in out["eval"]}
+    out["dev"] = [r for r in out["dev"] if r["speaker"] not in eval_spk]
+    held = eval_spk | {r["speaker"] for r in out["dev"]}
+    shared = [r for r in out["train"] if r["speaker"] in held]
+    if shared:
+        print(f"  ami: {len(shared)} train segments share a speaker with dev/test; dropped", flush=True)
+        out["train"] = [r for r in out["train"] if r["speaker"] not in held]
+    return _save(root, "ami", out)

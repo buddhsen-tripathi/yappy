@@ -28,7 +28,7 @@ import numpy as np
 
 SAMPLE_RATE = 16_000
 MIN_SEC, MAX_SEC = 0.5, 20.0
-GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2", "native", "commands")
+GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2", "native", "conversational", "commands")
 SPLITS = ("train", "dev", "eval")
 SALT = "yappy-tier1-v1"
 

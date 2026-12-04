@@ -17,6 +17,6 @@ model = ct.models.MLModel(src, compute_units=ct.ComputeUnit.CPU_ONLY, skip_model
 cfg = OptimizationConfig(global_config=OpLinearQuantizerConfig(
     mode="linear_symmetric", dtype="int8", granularity="per_channel", weight_threshold=2048))
 q = linear_quantize_weights(model, config=cfg)
-q.short_description = "Parakeet TDT v3 encoder, int8 per-channel weights (Yappy Tier-1 export)"
+q.short_description = "Parakeet TDT v3 encoder, int8 per-channel weights (Yappy export)"
 q.save(dst)
 print(f"saved {dst}")

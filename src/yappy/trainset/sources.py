@@ -13,6 +13,8 @@ in one flat ``<root>`` so the relative audio paths have no ``..``.
                                                            (every speaker reads the same prompts)
   voxpopuli       spanish, eastern_european, other_l2      by speaker: train 60%, dev 20%, eval 20%
                                                            (raw text: repunctuate before training)
+  voxpopuli_en    other_l2 (european; full English train)  train only, budgeted by hours
+  commonvoice     ... also other_l2 by region (south_asian, african, east_asian, european)
   librispeech_pc  native (replay, punctuated)              train-clean-* = train, dev-clean = dev
   saa             arabic, nigerian, spanish, e. european   eval only (Speech Accent Archive:
                                                            one paragraph, many speakers)
@@ -33,22 +35,26 @@ from collections import Counter
 from functools import partial
 from pathlib import Path
 
-from yappy.tier1 import manifest as M
+from yappy.trainset import manifest as M
 
 # ----------------------------------------------------------------------------
 # Licences (of the audio AND transcripts a source contributes)
 # ----------------------------------------------------------------------------
 
 CC0, CC_BY, APACHE = "CC0 1.0", "CC BY 4.0", "Apache-2.0"
-# What a commercially usable release may train on: CC0 / CC BY 4.0 speech, plus synthetic speech from
-# an Apache-2.0 TTS model (Kokoro-82M) whose output carries no further restriction.
-COMMERCIAL_OK = frozenset({CC0, CC_BY, APACHE})
+CC_BY_SA = "CC BY-SA 4.0"
+# What a release that can ship in a product may train on: licences that allow commercial use. ShareAlike
+# (CC BY-SA) is allowed, but then the weights must be released under CC BY-SA 4.0 too (``weights_licence``).
+# Non-commercial (NC) and no-derivatives (ND) licences are never allowed.
+SHAREALIKE = frozenset({CC_BY_SA})
+COMMERCIAL_OK = frozenset({CC0, CC_BY, APACHE, "CC BY 3.0", *SHAREALIKE})
 APPLE_TTS = "macOS system voices (Apple licence: personal, non-commercial use)"
 LICENSES = {
     "afrispeech": "CC BY-NC-SA 4.0",
     "commonvoice": CC0,
     "l2arctic": "CC BY-NC 4.0",
     "voxpopuli": CC0,
+    "voxpopuli_en": CC0,  # the full English train set (European Parliament)
     "librispeech_pc": CC_BY,  # LibriSpeech audio + LibriSpeech-PC punctuated manifests
     "saa": "CC BY-NC-SA 2.0",
     "ami": CC_BY,
@@ -57,11 +63,18 @@ LICENSES = {
     "commands_kokoro": APACHE,  # Kokoro-82M (hexgrad/Kokoro-82M)
     "commands_kokoro_splice": APACHE,  # + the spliced speech's licence
 }
+try:  # more non-native English from Hugging Face and MDC (yappy.trainset.extras)
+    from yappy.trainset.extras import licences as _extra_licences
+
+    LICENSES |= _extra_licences()
+except ImportError:  # pragma: no cover
+    pass
 COMMAND_TTS_SOURCES = ("commands_tts", "commands_kokoro")
 COMMAND_SPLICE_SOURCES = ("commands_splice", "commands_kokoro_splice")
 # Speaker-id prefix -> source, for spliced command clips (they carry the real speech's speaker).
 SPEAKER_SOURCE = {"afrispeech": "afrispeech", "cv": "commonvoice", "l2arctic": "l2arctic",
-                  "voxpopuli": "voxpopuli", "librispeech": "librispeech_pc", "saa": "saa", "ami": "ami"}
+                  "voxpopuli": "voxpopuli", "voxpopuli_en": "voxpopuli_en", "librispeech": "librispeech_pc", "saa": "saa",
+                  "ami": "ami"}
 
 
 def row_licenses(r: dict) -> list[str]:
@@ -75,6 +88,11 @@ def row_licenses(r: dict) -> list[str]:
 
 def commercial_ok(r: dict) -> bool:
     return all(l in COMMERCIAL_OK for l in row_licenses(r))
+
+
+def weights_licence(licences) -> str:
+    """The licence the trained weights must carry, given the training data's licences."""
+    return CC_BY_SA if set(licences) & SHAREALIKE else CC_BY
 
 
 # ----------------------------------------------------------------------------
@@ -100,8 +118,19 @@ def _convert_job(job: tuple, root: Path) -> float | None:
         return None
 
 
-def _convert_all(root: Path, jobs: list[tuple], workers: int, desc: str) -> list[float | None]:
-    return M.parallel_map(partial(_convert_job, root=root), jobs, workers, desc)
+def _convert_all(root: Path, jobs: list[tuple], workers: int, desc: str, tries: int = 4) -> list[float | None]:
+    """Converted clips are skipped on a retry, so a pool killed part-way (Colab's out-of-memory killer
+    takes one worker and breaks the pool) costs a restart, not the step. Retries use fewer workers."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    for i in range(tries):
+        try:
+            return M.parallel_map(partial(_convert_job, root=root), jobs, workers, desc)
+        except BrokenProcessPool:
+            if i == tries - 1:
+                raise
+            workers = max(2, workers // 2)
+            print(f"  {desc}: a worker was killed (out of memory?); resuming with {workers} workers", flush=True)
 
 
 def _pick(cols: list[str], *names: str) -> str:
@@ -220,82 +249,6 @@ def build_afrispeech(root: Path, workers: int = 8, splits=("train", "dev", "test
     return _save(root, "afrispeech", out)
 
 
-# Ungated parquet mirrors of AfriSpeech-200 that keep the original metadata (speaker_id, accent, country,
-# official train/validation/test splits). Use while the intronhealth gate is pending; same licence
-# (CC BY-NC-SA 4.0, non-commercial). Yoruba, Igbo and Hausa are the three largest Nigerian accents.
-AFRISPEECH_MIRRORS = ("robello2/afrispeech-yoruba", "robello2/afrispeech-igbo", "robello2/afrispeech-hausa")
-NIGERIAN_ACCENTS = {"yoruba", "igbo", "hausa", "idoma", "tiv", "ebira", "igala", "urhobo", "isoko", "ijaw",
-                    "ibibio", "efik", "edo", "esan", "nupe", "fulani", "kanuri", "pidgin", "nigerian pidgin"}
-_MIRROR_SPLITS = {"train": "train", "validation": "dev", "dev": "dev", "test": "eval"}
-
-
-def _afrispeech_rowgroup(job: tuple) -> list[dict]:
-    path, rg, root = job
-    import pyarrow.parquet as pq
-
-    out = []
-    for r in pq.ParquetFile(path).read_row_group(rg).to_pylist():
-        accent = (r.get("accent") or "unknown").strip().lower()
-        # ``country`` is where the speaker lives (Yoruba speakers in the US, ...); the accent is what counts.
-        if accent not in NIGERIAN_ACCENTS and (r.get("country") or "").strip().upper() not in {"NG", "NIGERIA"}:
-            continue
-        text = M.clean_text(r.get("transcript") or r.get("text") or "")
-        audio = r.get("audio") or {}
-        if not text or not (audio.get("bytes") or audio.get("array") is not None):
-            continue
-        aid = re.sub(r"[^A-Za-z0-9]+", "_", r.get("audio_id") or r.get("path") or "")[-64:].strip("_")
-        rel = Path("audio/afrispeech") / accent / f"{aid}.flac"
-        try:
-            if audio.get("bytes"):
-                d = M.convert(audio["bytes"], Path(root) / rel)
-            else:  # decoded samples (datasets Audio feature saved as array + sampling_rate)
-                import numpy as np
-
-                x = M.to_16k(np.asarray(audio["array"], np.float32), int(audio["sampling_rate"]))
-                d = len(x) / M.SAMPLE_RATE
-                if M.MIN_SEC <= d <= M.MAX_SEC:
-                    M.write_flac(x, Path(root) / rel)
-                else:
-                    d = None
-        except Exception:  # noqa: BLE001  (one undecodable clip must not sink the row group)
-            d = None
-        if d:
-            out.append({"rel": str(rel), "text": text, "d": d, "spk": str(r["speaker_id"]).strip(), "accent": accent})
-    return out
-
-
-def build_afrispeech_mirror(root: Path, repos=AFRISPEECH_MIRRORS, workers: int = 16) -> dict[str, list[dict]]:
-    """Nigerian AfriSpeech-200 from the ungated parquet mirrors; same splits and checks as ``build_afrispeech``."""
-    import pyarrow.parquet as pq
-    from huggingface_hub import snapshot_download
-
-    jobs, splits = [], []
-    for repo in repos:
-        local = Path(snapshot_download(repo, repo_type="dataset", allow_patterns=["data/*.parquet"],
-                                       local_dir=root / "raw" / "afrispeech_mirror" / repo.split("/")[1]))
-        for f in sorted(local.glob("data/*.parquet")):
-            split = _MIRROR_SPLITS.get(f.name.split("-")[0])
-            if split is None:
-                continue
-            for rg in range(pq.ParquetFile(f).metadata.num_row_groups):
-                jobs.append((str(f), rg, str(root)))
-                splits.append(split)
-    print(f"  afrispeech mirror: {len(jobs)} row groups from {len(repos)} repos", flush=True)
-    results = M.parallel_map(_afrispeech_rowgroup, jobs, workers, "afrispeech", chunksize=1)
-    out: dict[str, list[dict]] = {"train": [], "dev": [], "eval": []}
-    for split, rows in zip(splits, results):
-        out[split] += [M.row(r["rel"], r["text"], r["d"], f"afrispeech:{r['spk']}", "afrispeech", "nigerian",
-                             accent=r["accent"], mirror=True) for r in rows]
-    held = {r["speaker"] for r in out["dev"] + out["eval"]}
-    overlap = [r for r in out["train"] if r["speaker"] in held]
-    if overlap:
-        print(f"  afrispeech: {len(overlap)} train clips share a speaker with dev/test; dropped", flush=True)
-        out["train"] = [r for r in out["train"] if r["speaker"] not in held]
-    dev_spk = {r["speaker"] for r in out["dev"]}
-    out["eval"] = [r for r in out["eval"] if r["speaker"] not in dev_spk]
-    return _save(root, "afrispeech", out)
-
-
 # ----------------------------------------------------------------------------
 # Common Voice English (accent-filtered; local download from the Mozilla Data Collective)
 # ----------------------------------------------------------------------------
@@ -346,44 +299,127 @@ def cv_accent(accents: str) -> str | None:
     return next((k for k, rx in CV_WEST_AFRICAN.items() if re.search(rx, a)), None)
 
 
-def build_commonvoice(root: Path, cv_dir: Path, workers: int = 8, tsv: str = "validated.tsv",
-                      max_per_speaker: int = 200, native_per_speaker: int = 20,
-                      eval_frac: float = 0.10, dev_frac: float = 0.05) -> dict[str, list[dict]]:
-    """Accented English from a local Common Voice English release (``<cv_dir>/{validated.tsv, clips/}``).
+# Accented English outside the four target accents: kept as ``other_l2`` with a region label, so the
+# release can be balanced across regions (and mix_report.json shows each). Checked only when
+# ``cv_group`` found no target accent; Common Voice's coarse buckets ("indian", "african",
+# "hongkong", ...) and its free-text labels both match.
+CV_REGIONS = {
+    "south_asian": r"india|pakistan|sri lanka|bangladesh|nepal|south asia",
+    "african": r"africa|kenya|zimbabwe|namibia|uganda|tanzania|zambia|ethiopia|cameroon|botswana|malawi|rwanda",
+    "east_asian": r"philippin|filipino|hong ?kong|singapore|malaysia|china|chinese|japan|korea|vietnam|thai|indonesia",
+    "european": r"german|french|france|italian|italy|dutch|netherlands|swed|norw|danish|denmark|finnish|finland|"
+                r"portug|greek|greece|swiss|austria|belgi|turk",
+}
+CV_AVG_SEC = 5.3  # when a release has no clip_durations.tsv
 
-    Our own speaker-hash split (not CV's), so every accent group gets held-out
-    speakers. Prolific speakers are capped so no single voice dominates a group.
+
+def cv_region(accents: str) -> str | None:
+    a = accents.strip().lower()
+    return next((k for k, rx in CV_REGIONS.items() if re.search(rx, a)), None)
+
+
+def cv_classify(accents: str) -> tuple[str, str | None] | None:
+    """(group, accent label) for a Common Voice accent field, or None to skip the clip."""
+    g = cv_group(accents)
+    if g == "nigerian":
+        return g, cv_accent(accents)
+    if g:
+        return g, None
+    region = cv_region(accents) if accents.strip() else None
+    return ("other_l2", region) if region else None
+
+
+def _budget_key(r: dict) -> str:
+    return f"other_l2:{r['accent']}" if r["group"] == "other_l2" else r["group"]
+
+
+def cv_pick(rows: list[dict], cv_dir: Path, durations: dict[str, float] | None = None,
+            budgets: dict[str, float | None] | None = None, max_per_speaker: int = 200,
+            native_per_speaker: int = 20, eval_frac: float = 0.10, dev_frac: float = 0.05) -> dict[str, list[dict]]:
+    """Choose Common Voice clips (no audio needed): accent filter, per-speaker caps, our own speaker
+    split, then hour budgets on the training side.
+
+    ``budgets`` maps a group ("nigerian", "native", ...) or an other-L2 region ("other_l2:south_asian")
+    to training hours; a missing key or None keeps everything. Durations come from CV's
+    clip_durations.tsv when present (else ~5.3 s a clip), so the budget is met before anything is
+    downloaded or converted. Other-L2 and native speakers get no eval split (their held-out speakers
+    are added to train): the release only evaluates the target accents.
     """
-    cv_dir = Path(cv_dir)
-    with (cv_dir / tsv).open(newline="") as fh:
-        rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
-    cols = list(rows[0])
+    cols = list(rows[0]) if rows else []
     c_acc = [c for c in cols if c in ("accents", "accent")]
     picked, groups, west = [], Counter(), {}
     for r in rows:
-        acc = next((v for c in c_acc if cv_group(v := r.get(c) or "")), "")
-        g = cv_group(acc) if acc else None
-        if not g:
+        hit = next((x for c in c_acc if (x := cv_classify(r.get(c) or ""))), None)
+        if not hit:
             continue
+        g, label = hit
         text = M.clean_text(r["sentence"])
         if not text:
             continue
-        groups[g] += 1
-        extra = {}
+        groups[g if g != "other_l2" else f"other_l2:{label}"] += 1
         if g == "nigerian":
-            extra["accent"] = cv_accent(acc)
-            west.setdefault(extra["accent"], set()).add(r["client_id"])
-        picked.append(M.row(Path("audio/commonvoice") / (Path(r["path"]).stem + ".flac"), text, 0.0,
-                            f"cv:{r['client_id']}", "commonvoice", g, src=str(cv_dir / "clips" / r["path"]), **extra))
-    print(f"  commonvoice: {dict(groups)} candidate clips", flush=True)
+            west.setdefault(label, set()).add(r["client_id"])
+        sec = (durations or {}).get(r["path"], CV_AVG_SEC)
+        picked.append(M.row(Path("audio/commonvoice") / (Path(r["path"]).stem + ".flac"), text, sec,
+                            f"cv:{r['client_id']}", "commonvoice", g, src=str(Path(cv_dir) / "clips" / r["path"]),
+                            **({"accent": label} if label else {})))
+    print(f"  commonvoice candidates: {dict(sorted(groups.items()))}", flush=True)
     print(f"  commonvoice west african speakers: {({k: len(v) for k, v in sorted(west.items())})}", flush=True)
     native = [r for r in picked if r["group"] == "native"]
     accented = [r for r in picked if r["group"] != "native"]
     picked = M.cap_per_speaker(accented, max_per_speaker) + M.cap_per_speaker(native, native_per_speaker)
     splits = M.speaker_split(picked, eval_frac, dev_frac)
-    # Native speakers are replay data only: no native eval (EdAcc's native group covers that).
-    splits["train"] += [r for r in splits["eval"] if r["group"] == "native"]
-    splits["eval"] = [r for r in splits["eval"] if r["group"] != "native"]
+    # Native and other-L2 speakers have no eval here (EdAcc's native group and the target accents do).
+    splits["train"] += [r for r in splits["eval"] if r["group"] in ("native", "other_l2")]
+    splits["eval"] = [r for r in splits["eval"] if r["group"] not in ("native", "other_l2")]
+    if budgets:
+        train, by_key = [], {}
+        for r in splits["train"]:
+            by_key.setdefault(_budget_key(r), []).append(r)
+        for key, rs in sorted(by_key.items()):
+            cap = budgets.get(key)
+            if cap is None:
+                train += rs
+                continue
+            rs.sort(key=lambda r: M.bucket(r["audio_filepath"], "cv-budget"))
+            h = 0.0
+            for r in rs:
+                if h >= cap:
+                    break
+                train.append(r)
+                h += r["duration"] / 3600
+        splits["train"] = train
+    for split, rs in splits.items():
+        print(f"  commonvoice {split} picked: {M.summary(rs)}", flush=True)
+    return splits
+
+
+def read_cv(cv_dir: Path, tsv: str = "validated.tsv") -> tuple[list[dict], dict[str, float]]:
+    """Rows of a Common Voice tsv, and clip durations (seconds) if the release has clip_durations.tsv."""
+    cv_dir = Path(cv_dir)
+    with (cv_dir / tsv).open(newline="") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    durations = {}
+    dur = cv_dir / "clip_durations.tsv"
+    if dur.exists():
+        with dur.open(newline="") as fh:
+            for d in csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE):
+                durations[d["clip"]] = float(d.get("duration[ms]") or d.get("duration") or 0) / 1000
+    return rows, durations
+
+
+def build_commonvoice(root: Path, cv_dir: Path, workers: int = 8, tsv: str = "validated.tsv",
+                      max_per_speaker: int = 200, native_per_speaker: int = 20,
+                      eval_frac: float = 0.10, dev_frac: float = 0.05,
+                      budgets: dict[str, float | None] | None = None) -> dict[str, list[dict]]:
+    """Accented English from a local Common Voice English release (``<cv_dir>/{validated.tsv, clips/}``).
+
+    Our own speaker-hash split (not CV's), so every accent group gets held-out
+    speakers. Prolific speakers are capped so no single voice dominates a group. Only the clips
+    ``cv_pick`` chooses are converted; a clip missing from ``clips/`` is skipped.
+    """
+    rows, durations = read_cv(cv_dir, tsv)
+    splits = cv_pick(rows, cv_dir, durations, budgets, max_per_speaker, native_per_speaker, eval_frac, dev_frac)
     out = {}
     for split, rs in splits.items():
         durs = _convert_all(root, [(r["src"], r["audio_filepath"]) for r in rs], workers, f"commonvoice {split}")
@@ -514,6 +550,78 @@ def build_voxpopuli(root: Path, per_group: int = 0, per_speaker: int = 200, min_
         b = M.bucket(r["speaker"], "voxpopuli-split")
         out["train" if b < train_frac else "dev" if b < train_frac + dev_frac else "eval"].append(r)
     return _save(root, "voxpopuli", out)
+
+
+def build_voxpopuli_full(root: Path, hours: float = 250.0, per_speaker: int = 150, min_words: int = 4,
+                         words_per_sec: float = 3.5, workers: int = 8,
+                         shards: list[str] | None = None) -> dict[str, list[dict]]:
+    """Full VoxPopuli English train set (CC0): ~500 h of European Parliament speeches, mostly by
+    non-native European speakers. Train only, as ``other_l2`` with accent ``european`` (no per-speaker
+    accent labels exist). Cased, punctuated ``raw_text``: no repunctuation needed.
+
+    Whole row groups are taken in hash order until ``hours`` (estimated from word counts) is met,
+    so the download is about ``hours`` / 500 of the 90 GB. ``per_speaker`` caps one MEP's clips.
+    Rows without a speaker id are dropped (speaker-disjointness can't be checked for them); MEPs
+    shared with the en_accented dev / eval speakers are removed from training by ``mix``.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfFileSystem
+
+    fs = HfFileSystem()
+    shards = shards if shards is not None else sorted(fs.glob("datasets/facebook/voxpopuli/en/train-*.parquet"))
+
+    def meta(si):
+        pf = pq.ParquetFile(fs.open(shards[si]))
+        return [((si, rg), pf.read_row_group(rg, columns=["audio_id", "raw_text", "speaker_id"]).to_pylist())
+                for rg in range(pf.metadata.num_row_groups)]
+
+    with ThreadPoolExecutor(workers) as ex:
+        groups = [g for gs in ex.map(meta, range(len(shards))) for g in gs]
+    groups.sort(key=lambda g: M.bucket(f"vp-rg:{Path(shards[g[0][0]]).name}:{g[0][1]}"))
+    per_spk: Counter = Counter()
+    want: dict[tuple, dict[str, dict]] = {}
+    est = 0.0
+    for loc, recs in groups:
+        if est >= hours:
+            break
+        for r in recs:
+            spk, text = str(r["speaker_id"] or ""), " ".join((r["raw_text"] or "").split())
+            if spk in ("", "None") or len(text.split()) < min_words or per_spk[spk] >= per_speaker:
+                continue
+            per_spk[spk] += 1
+            est += len(text.split()) / words_per_sec / 3600
+            want.setdefault(loc, {})[r["audio_id"]] = M.row(
+                Path("audio/voxpopuli_en") / f"{r['audio_id']}.flac", text, 0.0, f"voxpopuli:{spk}",
+                "voxpopuli_en", "other_l2", accent="european")
+    print(f"  voxpopuli_en: {sum(map(len, want.values()))} clips from {len(want)} row groups, ~{est:.0f} h "
+          f"estimated, {len(per_spk)} speakers", flush=True)
+
+    def convert(item):
+        (si, rg), by_id = item
+        out = []
+        t = pq.ParquetFile(fs.open(shards[si])).read_row_group(rg, columns=["audio_id", "audio"])
+        ids = t.column("audio_id").to_pylist()
+        audio = t.column("audio")
+        del t
+        for k, aid in enumerate(ids):
+            r = by_id.get(aid)
+            if r is None:
+                continue
+            try:
+                d = M.convert(audio[k].as_py()["bytes"], root / r["audio_filepath"])
+            except Exception as e:  # noqa: BLE001
+                print(f"  skip {aid}: {e}", flush=True)
+                d = None
+            if d:
+                out.append({**r, "duration": round(d, 3)})
+        return out
+
+    # Each thread holds a ~430 MB row group: 3 at a time keeps this step to ~3 GB.
+    with ThreadPoolExecutor(min(workers, 3)) as ex:
+        rows = [r for rs in ex.map(convert, sorted(want.items())) for r in rs]
+    return _save(root, "voxpopuli_en", {"train": rows, "dev": [], "eval": []})
 
 
 # ----------------------------------------------------------------------------
@@ -649,22 +757,29 @@ _AMI_SPLITS = {"train": "train", "validation": "dev", "test": "eval"}
 # audio keeps them); a segment that was only fillers is dropped.
 AMI_FILLERS = {"um", "uh", "umm", "uhm", "hmm", "mm", "mmm", "mm-hmm", "uh-huh", "huh", "er", "erm", "ah", "eh"}
 _AMI_I = re.compile(r"\bi(?=$|\s|')")  # "i", "i'm", "i've": lower-cased AMI text loses the pronoun's capital
+# Spelled-out acronyms ("l. c. d.", "t. v.", "l. e. d. s") -> "LCD", "TV", "LEDs", as Parakeet writes them.
+_AMI_ACRONYM = re.compile(r"(?<![a-z'])((?:[a-z]\. ?){2,})(s\b)?")
+# False starts: a lone letter (not "a" or "I") or "th" is a word cut off mid-way ("we d we just need").
+_AMI_FRAGMENTS = {*"bcdefghjklmnopqrstuvwxyz", "th"}
 
 
 def ami_text(raw: str, min_words: int = 2) -> str | None:
-    """AMI's ALL-CAPS, unpunctuated transcript -> lower case without fillers ("I" restored), or None.
+    """AMI's ALL-CAPS, unpunctuated transcript -> lower case without fillers or false starts ("I" and
+    acronyms restored), or None.
 
-    The result is what ``train/repunctuate.py`` projects the base model's casing and punctuation onto
+    The result is what ``python -m yappy.trainset.repunct`` projects the base model's casing and punctuation onto
     (kept as ``text_orig``); until then the row's ``text`` is the sentence-cased fallback.
     """
-    words = [w for w in raw.lower().split() if w.strip(".,?!") not in AMI_FILLERS]
+    text = _AMI_ACRONYM.sub(lambda m: re.sub(r"[^a-z]", "", m.group(1)).upper() + (m.group(2) or "") + " ",
+                            raw.lower())
+    words = [w for w in text.split() if w.strip(".,?!") not in AMI_FILLERS | _AMI_FRAGMENTS]
     if len(words) < min_words:
         return None
     return M.clean_text(_AMI_I.sub("I", " ".join(words)))
 
 
 def _ami_rows(meta: list[dict], min_words: int) -> list[dict]:
-    from yappy.tier1.punct import project
+    from yappy.trainset.punct import project
 
     rows = []
     for r in meta:
@@ -684,7 +799,7 @@ def build_ami(root: Path, train_hours: float = 0.0, per_speaker: int = 400, min_
     Reads the text columns first, then only the row groups holding the chosen segments (like
     VoxPopuli), so ``train_hours`` (0 = everything, ~80 h) bounds the download. AMI's ASR partition
     keeps speakers apart; any speaker still shared is dropped from train (and from dev, vs eval).
-    Run ``train/repunctuate.py --manifests ami_train.jsonl ami_dev.jsonl`` on the GPU box afterwards
+    Run ``python -m yappy.trainset.repunct --manifests ami_train.jsonl ami_dev.jsonl`` on the GPU box afterwards
     so the targets carry Parakeet's casing and punctuation.
     """
     import pyarrow.parquet as pq

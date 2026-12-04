@@ -13,7 +13,7 @@ import pytest
 import soundfile as sf
 
 from yappy import bench
-from yappy.data import public_benchmarks as PB
+from yappy.evalsets import public_benchmarks as PB
 
 
 def _wav(seconds: float, sr: int = 16000) -> bytes:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a GPU box can run the Tier-1 fine-tune before spending GPU hours on it.
+"""Check a GPU box can run the fine-tune before spending GPU hours on it.
 
     python train/check_env.py
 
@@ -34,9 +34,9 @@ def main() -> int:
     for tool in ("ffmpeg", "sox"):
         print(f"  {tool}: {'ok' if shutil.which(tool) else 'missing (only needed for mp3 / some corpora)'}")
 
-    import yappy.tier1.manifest  # noqa: F401  (pip install -e . --no-deps)
+    import yappy.trainset.manifest  # noqa: F401  (pip install -e . --no-deps)
 
-    print("yappy.tier1: ok")
+    print("yappy.trainset: ok")
 
     from nemo.collections.asr.losses.rnnt import RNNTLoss
 

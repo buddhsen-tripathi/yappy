@@ -11,7 +11,7 @@ Eval sets
   accented  EdAcc clips with 4+ content words, per accent group (all speakers held out)
   short     EdAcc clips with 1-4 content words (error rates spike on short clips)
   commands  synthetic `say` clips (see data/commands_synth.py): parser + wake word only
-  extra     optional: Tier-1 held-out manifests (--eval-manifest data/tier1/eval_*.jsonl), e.g.
+  extra     optional: held-out training-set manifests (--eval-manifest data/trainset/eval_*.jsonl), e.g.
             AfriSpeech NG test, L2-ARCTIC held-out Arabic speakers, Speech Accent Archive
 
 Local exports run like any model: --models parakeet-coreml:exports/yappy-0.1-beta-coreml
@@ -59,7 +59,7 @@ def _extra_cache(manifests: list[Path], n: int) -> Path:
 
 
 def prepare(per_group: int, short_per_group: int, manifests: list[Path] = (), extra_per_group: int = 150) -> None:
-    from yappy.data import commands_synth, edacc
+    from yappy.evalsets import commands_synth, edacc
 
     CACHE.mkdir(parents=True, exist_ok=True)
     p = _cache_path("accented", per_group)
@@ -70,7 +70,7 @@ def prepare(per_group: int, short_per_group: int, manifests: list[Path] = (), ex
         p.write_bytes(pickle.dumps(edacc.load(per_group=short_per_group, min_words=1, max_words=4, max_sec=6)))
     commands_synth.load()
     if manifests:
-        from yappy.data import manifest_eval
+        from yappy.evalsets import manifest_eval
 
         p = _extra_cache(manifests, extra_per_group)
         if not p.exists():
@@ -145,7 +145,7 @@ def worker(model_name: str, per_group: int, short_per_group: int, out: Path, boo
     from yappy.audio import load_file
     from yappy.boosting import APP_KEYTERMS
     from yappy.commands import route
-    from yappy.data import commands_synth
+    from yappy.evalsets import commands_synth
     from yappy.memstat import peak_footprint_mb
     from yappy.normalize import normalize
 
@@ -268,11 +268,11 @@ def report(run_dir: Path) -> str:
     n = {g: len(by_group(m0["accented"])[g]) for g in groups}
     L += ["", f"Clips per group: {n}. Speakers per group: {spk}.", ""]
 
-    # 1b. Expanded held-out eval (Tier-1 manifests)
+    # 1b. Expanded held-out eval (training-set manifests)
     with_extra = [m for m in results if m.get("extra")]
     if with_extra:
         xg = sorted({r["group"] for m in with_extra for r in m["extra"]})
-        L += ["## 1b. Expanded held-out eval (Tier-1 manifests: speakers never trained on)", "",
+        L += ["## 1b. Expanded held-out eval (training-set manifests: speakers never trained on)", "",
               "| model | " + " | ".join(xg) + " | avg |", "|" + "---|" * (len(xg) + 2)]
         for m in with_extra:
             bg = by_group(m["extra"])
@@ -397,7 +397,7 @@ PUBLIC_DIR = "public"  # per-model JSON lives in results/<run>/public/, apart fr
 
 def public_prepare(sets: list[str], limit: int | None) -> None:
     """Materialize every public set (subprocess: decoding and resampling stay out of the coordinator)."""
-    from yappy.data import commands_synth, public_benchmarks as PB
+    from yappy.evalsets import commands_synth, public_benchmarks as PB
 
     for name in sets:
         PB.materialize(name, PB.ROOT, limit)
@@ -465,7 +465,7 @@ def public_worker(model_name: str, sets: list[str], limit: int | None, out: Path
     from yappy.audio import load_file
     from yappy.boosting import APP_KEYTERMS
     from yappy.commands import route
-    from yappy.data import commands_synth, public_benchmarks as PB
+    from yappy.evalsets import commands_synth, public_benchmarks as PB
     from yappy.memstat import peak_footprint_mb
     from yappy.normalize import normalize
 
@@ -538,7 +538,7 @@ def public_summary(result: dict) -> dict:
 
 def render_public(summaries: list[dict], run_name: str) -> str:
     """The Markdown leaderboard (pure: takes public_summary() dicts)."""
-    from yappy.data.public_benchmarks import COMMANDS, SETS
+    from yappy.evalsets.public_benchmarks import COMMANDS, SETS
 
     sets = [n for n in SETS if any(n in s["wer"] for s in summaries)]
     lat = list(LATENCY_BINS)
@@ -619,7 +619,7 @@ def public_report(run_dir: Path) -> str:
 
 
 def run_public(a) -> None:
-    from yappy.data.public_benchmarks import SETS
+    from yappy.evalsets.public_benchmarks import SETS
 
     sets = a.public_sets or list(SETS)
     unknown = [n for n in sets if n not in SETS]
@@ -686,7 +686,7 @@ def main() -> None:
     ap.add_argument("--boost-wer", action="store_true",
                     help="also measure WER with the app keyterms boosted (checks boosting doesn't hurt dictation)")
     ap.add_argument("--eval-manifest", type=Path, nargs="*", default=[],
-                    help="extra held-out sets (Tier-1 eval_<group>.jsonl)")
+                    help="extra held-out sets (training-set eval_<group>.jsonl)")
     ap.add_argument("--extra-per-group", type=int, default=150)
     ap.add_argument("--public", action="store_true",
                     help="public benchmarks (EdAcc, LibriSpeech, AMI, FLEURS, Command Suite) -> public_report.md")

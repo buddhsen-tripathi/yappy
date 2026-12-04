@@ -1,4 +1,4 @@
-"""Extra held-out eval sets from Tier-1 manifests (``data/tier1/eval_<group>.jsonl``).
+"""Extra held-out eval sets from the training-set manifests (``data/trainset/eval_<group>.jsonl``).
 
 Turns NeMo JSONL rows into the same ``Utterance`` objects the EdAcc loader
 returns, balanced across speakers, so ``yappy-bench --eval-manifest`` scores
@@ -12,8 +12,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from yappy.audio import load_file
-from yappy.data.edacc import Utterance
-from yappy.tier1 import manifest as M
+from yappy.evalsets.edacc import Utterance
+from yappy.trainset import manifest as M
 
 
 def load(manifests: list[Path], per_group: int, max_sec: float = 30.0) -> list[Utterance]:

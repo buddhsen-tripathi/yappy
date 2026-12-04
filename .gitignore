@@ -6,3 +6,8 @@ results/**/*.log
 .context/
 exports/
 /runs/
+
+# credentials (R2 / HF tokens): never commit
+.env
+*.env
+.env.*

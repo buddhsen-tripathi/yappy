@@ -1,4 +1,4 @@
-"""NeMo manifests plus the rules every Tier-1 split must pass.
+"""NeMo manifests plus the rules every training-set split must pass.
 
 Rules
   * Speaker-disjoint: a speaker (namespaced by source, e.g. ``cv:ab12``) is in
@@ -144,10 +144,14 @@ class LeakError(AssertionError):
     pass
 
 
+_EDACC = re.compile(r"(?:^|[^a-z0-9])edacc(?:$|[^a-z0-9])")
+
+
 def assert_no_edacc(rows: Iterable[dict]) -> None:
+    # A whole word, not a substring: clip names are hashes, and "…70aedaccbc…" is not EdAcc.
     for r in rows:
-        if "edacc" in str(r.get("source", "")).lower() or "edacc" in str(r.get("audio_filepath", "")).lower():
-            raise LeakError(f"EdAcc is eval-only and may not enter a Tier-1 manifest: {r.get('audio_filepath')}")
+        if any(_EDACC.search(str(r.get(k, "")).lower()) for k in ("source", "audio_filepath")):
+            raise LeakError(f"EdAcc is eval-only and may not enter a training manifest: {r.get('audio_filepath')}")
 
 
 def assert_speaker_disjoint(splits: dict[str, Iterable[dict]]) -> None:
@@ -213,7 +217,12 @@ def decode(src) -> tuple[np.ndarray, int]:
 
     import soundfile as sf
 
+    # mp3 (Common Voice) goes straight to ffmpeg: libsndfile's mp3 decoder can crash on a corrupt clip,
+    # which kills the whole worker process instead of raising.
+    is_mp3 = (isinstance(src, bytes | bytearray) and src[:3] == b"ID3") or str(src).lower().endswith(".mp3")
     try:
+        if is_mp3:
+            raise ValueError("mp3: decode with ffmpeg")
         data, sr = sf.read(io.BytesIO(src) if isinstance(src, bytes | bytearray) else str(src),
                            dtype="float32", always_2d=True)
         return data.mean(axis=1), sr

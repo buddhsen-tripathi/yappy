@@ -32,9 +32,10 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
   text. Say what a change costs in memory or latency if it could cost either.
 - **No new dependencies** in the app. In the lab, add one only when it is used, and remove it when it
   isn't.
-- **Data licences matter.** Anything that trains a released model must be CC0 1.0 or CC BY 4.0 speech,
-  or synthetic speech from an Apache-2.0 TTS model (Kokoro-82M); `python -m yappy.tier1 mix
-  --commercial-only` enforces this. Evaluation-only data may use other
+- **Data licences matter.** Anything that trains a released model must allow commercial use: CC0 1.0,
+  CC BY, CC BY-SA 4.0 (which makes the weights CC BY-SA too) or Apache-2.0; never NC, and never data
+  whose terms ask the owner's permission for commercial use until that permission is given.
+  `python -m yappy.trainset mix --commercial-only` enforces this. Evaluation-only data may use other
   licences, but must never reach a training manifest. EdAcc is evaluation-only, and the builders
   refuse it.
 - **One heavy job at a time** on a 16 GB Mac: `yappy-bench` loads one model per subprocess, and the
@@ -56,4 +57,4 @@ Include your macOS version, Mac model, what you said (or a description of it), w
 what you expected. Please don't attach recordings of other people.
 
 By contributing, you agree that your contributions are licensed under the MIT License (code) and,
-for model weights, CC BY 4.0.
+for model weights, CC BY-SA 4.0.

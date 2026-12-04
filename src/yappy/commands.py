@@ -69,10 +69,6 @@ class Parsed:
     text: str  # text to type (may be empty)
     actions: list[Action] = field(default_factory=list)
 
-    @property
-    def is_command(self) -> bool:
-        return bool(self.actions)
-
 
 # ----------------------------------------------------------------------------
 # Wake word

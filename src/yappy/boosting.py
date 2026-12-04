@@ -51,11 +51,10 @@ APP_KEYTERMS: dict[str, float] = {
 }
 
 
-# Fine-tuned models (Tier-1) recognise "Yappy" on their own: tier1_v1 got 80.5% of "Yappy" commands
-# with or without the +15 wake boost, and the boost then put a phantom "yappy" into 139/1038 EdAcc
-# dictation clips (short-clip WER 36.3% -> 43.8%). Their exports ship ``decoding.json`` with this
-# profile instead (train/export_coreml.sh); the FluidAudio base bundle has none and keeps the default.
-FINETUNED_PROFILE = {"wake_weight": 0.0, "command_weight": COMMAND_WEIGHT}
+# Fine-tuned models recognise "Yappy" on their own: a lab fine-tune got 80.5% of "Yappy" commands with
+# or without the +15 wake boost, and the boost then put a phantom "yappy" into 139/1038 EdAcc dictation
+# clips (short-clip WER 36.3% -> 43.8%). Their exports ship ``decoding.json`` with wake +0 / commands +3
+# instead (train/export_coreml.sh); the FluidAudio base bundle has none and keeps the default.
 
 
 def apply_profile(keyterms, wake_weight: float | None = None, command_weight: float | None = None):

@@ -9,8 +9,7 @@ Base model (locked after bakeoff_v1): **parakeet-tdt-0.6b-v3**.
     macOS app would ship.
   * parakeet-tdt-0.6b-v3: parakeet-mlx (bf16, GPU). Reference for accuracy.
   * whisper-base: legacy baseline.
-Moonshine streaming was retired after bakeoff_v1 (2x worse accented WER). Its
-runner is kept only so the old results can be reproduced.
+Moonshine streaming lost bakeoff_v1 (2x worse accented WER); see results/bakeoff_v1.
 
 This machine has 16 GB of RAM, so models over ~1B parameters are refused.
 """
@@ -18,7 +17,6 @@ This machine has 16 GB of RAM, so models over ~1B parameters are refused.
 from __future__ import annotations
 
 import collections
-import glob
 import json
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -298,31 +296,6 @@ class MLXWhisper:
 
 
 # ----------------------------------------------------------------------------
-# Moonshine streaming: retired after bakeoff_v1, kept to reproduce old results
-# ----------------------------------------------------------------------------
-
-
-class MoonshineVoice:
-    supports_boost = True  # moonshine keyterms
-
-    def __init__(self, name: str, arch: str):
-        self.name, self.arch = name, arch
-
-    @cached_property
-    def _t(self):
-        from moonshine_voice import ModelArch, Transcriber, get_model_for_language
-
-        path, arch = get_model_for_language("en", getattr(ModelArch, self.arch), include_word_timestamps=True)
-        return Transcriber(path, arch, options={"word_timestamps": "true"})
-
-    def transcribe(self, audio: np.ndarray, keyterms=None, english_only: bool = False) -> Transcript:
-        self._t.set_keyterms(list(keyterms) if keyterms else None)
-        out = self._t.transcribe_without_streaming(audio.tolist(), SAMPLE_RATE)
-        words = [Word(w.word.strip(), float(w.start), float(w.end)) for line in out.lines for w in line.words or []]
-        return Transcript(" ".join(l.text.strip() for l in out.lines if l.text.strip()), words)
-
-
-# ----------------------------------------------------------------------------
 # Registry
 # ----------------------------------------------------------------------------
 
@@ -332,20 +305,14 @@ MODELS = {
     "parakeet-tdt-0.6b-v3-coreml-int4": lambda: ParakeetCoreML("parakeet-tdt-0.6b-v3-coreml-int4", "EncoderInt4"),
     "parakeet-tdt-0.6b-v3": lambda: Parakeet("parakeet-tdt-0.6b-v3", "mlx-community/parakeet-tdt-0.6b-v3"),
     "whisper-base": lambda: MLXWhisper("whisper-base", "mlx-community/whisper-base-mlx"),
-    # retired
-    "moonshine-streaming-small": lambda: MoonshineVoice("moonshine-streaming-small", "SMALL_STREAMING"),
-    "moonshine-streaming-medium": lambda: MoonshineVoice("moonshine-streaming-medium", "MEDIUM_STREAMING"),
 }
 ROSTER = ["parakeet-tdt-0.6b-v3-coreml", "parakeet-tdt-0.6b-v3"]
 
 BANNED = ("large", "turbo", "4b", "7b", "8b", "9b")
 
 
-LOCAL_PREFIXES = ("parakeet-coreml:", "parakeet-mlx:")
-
-
 def get(name: str) -> ASR:
-    """A registered model, or a local Tier-1 export: ``parakeet-coreml:<dir>`` / ``parakeet-mlx:<dir>``."""
+    """A registered model, or a local fine-tuned export: ``parakeet-coreml:<dir>`` / ``parakeet-mlx:<dir>``."""
     if name.startswith("parakeet-coreml:"):
         root = Path(name.split(":", 1)[1]).expanduser().resolve()
         if not (root / "Encoder_v2.mlmodelc").exists():

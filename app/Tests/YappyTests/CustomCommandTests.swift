@@ -100,7 +100,8 @@ struct KeytermsTests {
         #expect(terms["half done"] == nil)
     }
 
-    @Test func vocabularyTermBoostsItsTokens() throws {
+    @Test(.enabled(if: Fixture.bundle != nil, "needs the exported model's vocabulary"))
+    func vocabularyTermBoostsItsTokens() throws {
         let bundle = try #require(Fixture.bundle)
         let booster = try #require(PhraseBooster(keyterms: ["Logos": 3], vocabulary: bundle.vocabulary, englishOnly: false))
         // The longest vocabulary piece that starts " Logos": the decoder's first step toward it.

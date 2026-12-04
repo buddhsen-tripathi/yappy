@@ -1,7 +1,8 @@
 import Synchronization
 
-/// Fixed-capacity in-memory ring of audio samples, safe to write from the audio thread.
-/// When full it keeps the newest `capacity` samples. Nothing touches the disk.
+/// In-memory ring of audio samples, safe to write from the audio thread. Storage grows with the
+/// dictation (memory is what was said, not the cap) up to `capacity`; when full it keeps the newest
+/// `capacity` samples. Nothing touches the disk.
 final class SampleRing: Sendable {
     private struct Storage {
         var buffer: [Float]
@@ -14,28 +15,47 @@ final class SampleRing: Sendable {
 
     init(capacity: Int) {
         self.capacity = capacity
-        storage = Mutex(Storage(buffer: [Float](repeating: 0, count: capacity)))
+        storage = Mutex(Storage(buffer: []))
     }
 
     func append(_ samples: UnsafeBufferPointer<Float>) {
         storage.withLock { s in
+            if s.buffer.count < capacity, s.count + samples.count > s.buffer.count {
+                // Not wrapped yet (write == count): grow in ~30 s steps, so appends stay cheap.
+                let size = min(capacity, max(s.count + samples.count, s.buffer.count + 16_000 * 30))
+                s.buffer += [Float](repeating: 0, count: size - s.buffer.count)
+                s.write = s.count  // a ring that was exactly full had wrapped `write` to 0
+            }
             for sample in samples.suffix(capacity) {
                 s.buffer[s.write] = sample
-                s.write = (s.write + 1) % capacity
+                s.write = (s.write + 1) % s.buffer.count
             }
             s.count = min(capacity, s.count + samples.count)
+        }
+    }
+
+    /// All buffered samples, oldest first, without emptying the ring.
+    func snapshot() -> [Float] {
+        storage.withLock { s in
+            let n = max(s.buffer.count, 1)
+            let start = (s.write - s.count + n) % n
+            return start + s.count <= n
+                ? Array(s.buffer[start..<(start + s.count)])
+                : Array(s.buffer[start...] + s.buffer[..<s.write])
         }
     }
 
     /// All buffered samples, oldest first, and empties the ring.
     func drain() -> [Float] {
         storage.withLock { s in
-            let start = (s.write - s.count + capacity) % capacity
-            let out = start + s.count <= capacity
+            let n = max(s.buffer.count, 1)
+            let start = (s.write - s.count + n) % n
+            let out = start + s.count <= n
                 ? Array(s.buffer[start..<(start + s.count)])
                 : Array(s.buffer[start...] + s.buffer[..<(s.write)])
             s.count = 0
             s.write = 0
+            s.buffer = []  // a long dictation's memory goes back right away
             return out
         }
     }

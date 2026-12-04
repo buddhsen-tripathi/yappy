@@ -28,7 +28,7 @@ from yappy.asr import Word  # noqa: E402
 from yappy.pauses import pauses_before  # noqa: E402
 
 OUT = ROOT / "app" / "Tests" / "YappyTests" / "Fixtures"
-BUNDLE = ROOT / "exports" / "tier1_v1-coreml"
+BUNDLE = ROOT / "exports" / "yappy-0.1-beta-coreml"
 CLIPS = [
     "data/commands_synth/native_us_00.wav",  # trailing "press enter" after a pause
     "data/commands_synth/native_us_08.wav",  # "Yappy search ..."
@@ -192,7 +192,7 @@ def transcripts() -> None:
     from yappy.asr import ParakeetCoreML
     from yappy.audio import load_file
 
-    model = ParakeetCoreML("tier1_v1", root=BUNDLE)
+    model = ParakeetCoreML("yappy-0.1-beta", root=BUNDLE)
     out = []
     for rel in CLIPS:
         audio = load_file(ROOT / rel)
@@ -204,7 +204,7 @@ def transcripts() -> None:
             "route": _parsed(commands.route(tr, audio)),
         })
         print(f"  {rel}: {tr.text!r}")
-    _dump("transcripts.json", {"bundle": "exports/tier1_v1-coreml", "decoding": model.decoding, "clips": out})
+    _dump("transcripts.json", {"bundle": "exports/yappy-0.1-beta-coreml", "decoding": model.decoding, "clips": out})
 
 
 if __name__ == "__main__":

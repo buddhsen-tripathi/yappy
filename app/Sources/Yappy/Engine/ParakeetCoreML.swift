@@ -3,16 +3,13 @@ import Foundation
 
 /// Parakeet TDT 0.6B v3 on CoreML: the encoder on the Neural Engine, TDT greedy decoding on the CPU,
 /// with English-only decoding and command-phrase boosting (port of `ParakeetCoreML` in `src/yappy/asr.py`).
-actor ParakeetCoreML: SpeechEngine {
+actor ParakeetCoreML {
     static let window = 240_000  // the preprocessor takes fixed 15 s windows
     static let frameS = 0.08  // one encoder frame = 8 x 10 ms
     static let blank = 8192
     static let durations = [0, 1, 2, 3, 4]
     static let maxSymbolsPerFrame = 10
 
-    nonisolated let name: String
-    nonisolated let bundle: ModelBundle
-    private(set) var keyterms: [String: Double]
 
     private let preprocessor: MLModel
     private let encoder: MLModel
@@ -20,6 +17,13 @@ actor ParakeetCoreML: SpeechEngine {
     private let joint: MLModel
     private var booster: PhraseBooster?
     private let vocabulary: [String]
+    /// Where the last `transcribe` spent its time.
+    private(set) var lastTimings = Timings()
+
+    struct Timings: Sendable {
+        var preprocess: Duration = .zero, encode: Duration = .zero, decode: Duration = .zero
+        var decoderCalls = 0, jointCalls = 0
+    }
 
     // Reused inputs.
     private let audioInput: MLMultiArray
@@ -39,11 +43,9 @@ actor ParakeetCoreML: SpeechEngine {
         decoder = try load("Decoder", .cpuOnly)
         joint = try load("JointDecisionv3", .cpuOnly)
 
-        self.bundle = bundle
-        name = bundle.name
         vocabulary = bundle.vocabulary
-        keyterms = Keyterms.applying(bundle.profile)
-        booster = PhraseBooster(keyterms: keyterms, vocabulary: bundle.vocabulary, englishOnly: englishOnly)
+        booster = PhraseBooster(keyterms: Keyterms.applying(bundle.profile), vocabulary: bundle.vocabulary,
+                                englishOnly: englishOnly)
         audioInput = try .zeros([1, Self.window])
         encoderStep = try .zeros([1, 1024, 1])
         one = try .int32([1], shape: [1])
@@ -51,7 +53,6 @@ actor ParakeetCoreML: SpeechEngine {
 
     /// Swaps the boosted phrases (vocabulary, custom commands) without reloading the models.
     func configure(keyterms: [String: Double], englishOnly: Bool) {
-        self.keyterms = keyterms
         booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly)
     }
 
@@ -61,16 +62,54 @@ actor ParakeetCoreML: SpeechEngine {
     }
 
     func transcribe(_ audio: [Float]) throws -> Transcript {
-        var tokens: [(piece: String, start: Double, end: Double)] = []
-        // Booster state carries across windows: the wake-word anchor means "start of the utterance".
-        var boostState = booster?.start
-        for (offset, segment) in Self.splitWindows(audio) where segment.count >= AudioSpec.sampleRate / 10 {
-            let frames = try encode(segment)
-            let base = Double(offset) / Double(AudioSpec.sampleRate)
-            for (token, t0, t1) in try decode(frames.output, count: frames.count, boostState: &boostState) {
-                tokens.append((vocabulary[token], base + t0, base + t1))
-            }
+        lastTimings = Timings()
+        return finish(try feed(audio, to: begin()))
+    }
+
+    // MARK: Phrase by phrase
+
+    /// A transcription built up piece by piece, so finished phrases can be decoded while the user is
+    /// still talking. The booster's state carries across pieces ("Yappy" only counts at the very start).
+    struct Progress: Sendable {
+        struct Piece: Sendable {
+            let text: String
+            let start: Double
+            let end: Double
         }
+        fileprivate(set) var pieces: [Piece] = []
+        fileprivate(set) var boost: PhraseBooster.State?
+        /// Audio consumed so far, in samples: the next piece starts here.
+        fileprivate(set) var samples = 0
+    }
+
+
+
+    func begin() -> Progress {
+        Progress(boost: booster?.start)
+    }
+
+    /// Decodes the utterance from where `progress` stopped up to `end` (cut in a pause, so no word
+    /// straddles two pieces). `audio` is everything heard so far. Each piece is decoded on its own: on real
+    /// recordings, giving it the previous 2 s of audio or carrying the decoder's state over both dropped
+    /// words at the boundaries (measured on 19 clips), so neither is done.
+    func feed(_ audio: [Float], upTo end: Int? = nil, to progress: Progress) throws -> Progress {
+        var p = progress
+        let start = p.samples, end = min(end ?? audio.count, audio.count)
+        guard end > start else { return p }
+        for (offset, segment) in Self.splitWindows(Array(audio[start..<end])) where segment.count >= AudioSpec.sampleRate / 10 {
+            let frames = try encode(segment)
+            let base = Double(start + offset) / Double(AudioSpec.sampleRate)
+            let t0 = ContinuousClock.now
+            let decoded = try decode(frames.output, count: frames.count, boostState: &p.boost)
+            lastTimings.decode += ContinuousClock.now - t0
+            p.pieces += decoded.map { Progress.Piece(text: vocabulary[$0.0], start: base + $0.1, end: base + $0.2) }
+        }
+        p.samples = end
+        return p
+    }
+
+    nonisolated func finish(_ progress: Progress) -> Transcript {
+        let tokens = progress.pieces.map { (piece: $0.text, start: $0.start, end: $0.end) }
         let text = tokens.map(\.piece).joined().replacingOccurrences(of: "▁", with: " ")
         return Transcript(text: text.split(whereSeparator: \.isWhitespace).joined(separator: " "),
                           words: Self.mergeSubwords(tokens))
@@ -84,14 +123,18 @@ actor ParakeetCoreML: SpeechEngine {
             p.initialize(repeating: 0)
             _ = p.update(fromContentsOf: segment)
         }
+        let t0 = ContinuousClock.now
         let pre = try preprocessor.prediction(from: MLDictionaryFeatureProvider(dictionary: [
             "audio_signal": audioInput,
             "audio_length": try MLMultiArray.int32([Int32(segment.count)], shape: [1]),
         ]))
+        let t1 = ContinuousClock.now
         let enc = try encoder.prediction(from: MLDictionaryFeatureProvider(dictionary: [
             "mel": pre.featureValue(for: "mel")!,
             "mel_length": pre.featureValue(for: "mel_length")!,
         ]))
+        lastTimings.preprocess += t1 - t0
+        lastTimings.encode += ContinuousClock.now - t1
         guard let output = enc.featureValue(for: "encoder")?.multiArrayValue,
               let length = enc.featureValue(for: "encoder_length")?.multiArrayValue else {
             throw EngineError.badOutput("encoder")
@@ -108,6 +151,7 @@ actor ParakeetCoreML: SpeechEngine {
         var t = 0, emittedHere = 0
         while t < count {
             frames.copyColumn(t, into: encoderStep)
+            lastTimings.jointCalls += 1
             let j = try joint.prediction(from: MLDictionaryFeatureProvider(dictionary: [
                 "encoder_step": encoderStep, "decoder_step": decoderOut,
             ]))
@@ -157,6 +201,7 @@ actor ParakeetCoreML: SpeechEngine {
 
     private func runDecoder(token: Int, h: MLMultiArray, c: MLMultiArray) throws
         -> (MLMultiArray, MLMultiArray, MLMultiArray) {
+        lastTimings.decoderCalls += 1
         let out = try decoder.prediction(from: MLDictionaryFeatureProvider(dictionary: [
             "targets": try MLMultiArray.int32([Int32(token)], shape: [1, 1]),
             "target_length": one, "h_in": h, "c_in": c,

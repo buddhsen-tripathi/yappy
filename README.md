@@ -46,8 +46,8 @@ swift test --package-path app
 ```
 
 The app loads the first model bundle it finds: the one picked in Settings, `YAPPY_MODEL_PATH`, the
-copy inside the app, `~/Library/Application Support/Yappy/Models/`, then `exports/` in this repo. It
-looks for `yappy-0.1-beta-coreml` first and falls back to an earlier `tier1_v1-coreml` lab export.
+copy inside the app, `~/Library/Application Support/Yappy/Models/`, then `exports/` in this repo, each
+under the name `yappy-0.1-beta-coreml`.
 
 ### Privacy
 
@@ -62,25 +62,26 @@ looks for `yappy-0.1-beta-coreml` first and falls back to an earlier `tier1_v1-c
 | | |
 |---|---|
 | Base | [`nvidia/parakeet-tdt-0.6b-v3`](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) |
-| Training data | CC0 1.0 and CC BY 4.0 speech (Common Voice, VoxPopuli, LibriSpeech(-PC), AMI Meetings) and Kokoro-82M command clips (Apache-2.0) |
+| Training data | 246 h of commercially licensed speech: accented English (NPTEL, Earnings-22, Svarah, Nigerian English, speechocean762, Myanmar English, Mexico learners, VoxPopuli), AMI meetings, LibriSpeech-PC replay, and Kokoro-82M command clips |
 | Format | CoreML: 4-bit palettes on the encoder's feed-forward layers, int8 elsewhere; Neural Engine |
-| Licence | CC BY 4.0 (weights), MIT (code) |
+| Licence | CC BY-SA 4.0 (weights), MIT (code) |
 
 Details, attribution, limitations and the evaluation protocol are in
 **[docs/MODEL_CARD.md](docs/MODEL_CARD.md)**.
 
 ### Benchmarks
 
-<!-- Paste the leaderboard from results/<run>/public_report.md (uv run yappy-bench --public). -->
+From `results/yappy-0.1-beta-public/public_report.md`:
 
 | model | EdAcc | LS clean | LS other | AMI | FLEURS | **avg WER** | wake word | trailing cmds | false triggers | size | memory | ~1s p50 / p99 | ~5s p50 / p99 | ~15s p50 / p99 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| yappy-0.1-beta (CoreML) | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | **_TBD_** | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| parakeet-tdt-0.6b-v3 (base) | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | **_TBD_** | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+| **yappy-0.1-beta** (CoreML) | 12.7% | 1.9% | 3.7% | 10.8% | 6.4% | **7.1%** | 64.9% | 74.0% | 0.0% | 468 MB | 614 MB | 43 / 63 ms | 54 / 86 ms | 87 / 180 ms |
+| parakeet-tdt-0.6b-v3 (base, CoreML) | 12.6% | 2.0% | 3.7% | 11.3% | 7.0% | **7.3%** | 59.7% | 59.7% | 0.0% | n/a | 776 MB | 38 / 81 ms | 51 / 112 ms | 95 / 214 ms |
 
 WER is lower-is-better after Whisper's English normalizer; false triggers should be 0%. Size is
 the bundle on disk; memory includes the Neural Engine's wired weights; latency is whole-clip
-transcription on an M4 Mac with 16 GB.
+transcription on an M4 Mac with 16 GB. The release improves meetings, read speech and commands; EdAcc
+(accented conversation) is unchanged, which is the next round's target.
 
 ## The lab
 
@@ -101,46 +102,46 @@ uv run yappy-bench                         # the accent bake-off: EdAcc groups, 
 EdAcc needs `hf download edinburghcstr/edacc --repo-type dataset --local-dir data/edacc`. The other
 sets download on first use into `data/public/`.
 
-**Data and training** (GPU box, see [train/README.md](train/README.md)):
+**The model pipeline** (see [train/README.md](train/README.md)):
 
-```bash
-python -m yappy.tier1 commonvoice --root data/tier1 --cv-dir /data/cv-corpus-en
-python -m yappy.tier1 voxpopuli   --root data/tier1
-python -m yappy.tier1 librispeech-pc --root data/tier1
-python -m yappy.tier1 ami         --root data/tier1
-python -m yappy.tier1 commands    --root data/tier1 --splice-from data/tier1/commonvoice_train.jsonl   # Kokoro
-python train/repunctuate.py       --root data/tier1          # model casing + punctuation on raw transcripts
-python -m yappy.tier1 mix         --root data/tier1 --commercial-only
-python train/finetune_parakeet.py --data data/tier1 --preset yappy-0.1-beta
-```
-
-Then export on the Mac with `train/export_coreml.sh` and `train/compact_encoder.py`, and benchmark.
+1. **Curate** on Colab: `train/curate_colab.ipynb` runs `python -m yappy.trainset.curate run …`, which
+   builds each source, repunctuates, renders the command clips, mixes, checks licences and leaks, and
+   packs the curated set into a Cloudflare R2 bucket.
+2. **Train** on a GPU box: `CURATED=r2:<bucket>/curated bash train/phase2.sh` (pull, check, smoke, train).
+3. **Export** on the Mac: `train/export_coreml.sh`, then `train/compact_encoder.py` (4-bit palettes).
+4. **Benchmark** on the Mac: `uv run yappy-bench --public …`.
 
 ### Layout
+
+The Python code is one package, `yappy`, in the standard `src/` layout: `src/` keeps the package from
+being imported straight from the checkout, and `src/yappy/` is what `import yappy` loads.
 
 | path | what |
 |---|---|
 | `app/` | the macOS app ([architecture](docs/ARCHITECTURE.md)) |
 | `src/yappy/asr.py`, `boosting.py` | Python ASR backends (CoreML, MLX) and the decoding-time English guard + phrase boosting the app mirrors |
 | `src/yappy/commands.py`, `pauses.py` | the reference command router (pause-aware trailing commands, "Yappy …" wake word) |
-| `src/yappy/bench.py`, `data/` | `yappy-bench`: the accent bake-off and `--public` benchmarks |
-| `src/yappy/tier1/` | training data: source builders, licence table, the mix builder and its leak checks |
-| `train/` | NeMo fine-tune, repunctuation, MLX / CoreML export, compression, runbook |
-| `results/` | reports from earlier lab runs |
+| `src/yappy/trainset/` | pipeline stage 1, the training set: source builders (`sources`, `extras`), command clips, repunctuation, the mix and its licence / leak checks, and `curate` (staging, packing, R2) |
+| `train/` | stages 2 and 3: GPU setup, the NeMo fine-tune (`phase2.sh`), CoreML export and compression |
+| `src/yappy/bench.py`, `evalsets/` | stage 4: `yappy-bench`, the accent bake-off and the `--public` benchmarks |
+| `results/` | benchmark and training reports (`yappy-0.1-beta-*` for the release; the rest are earlier lab runs) |
 | `tests/`, `app/Tests/` | Python and Swift tests |
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: keep it private and small, add tests, and only
-train released models on CC0 / CC BY 4.0 speech (plus Apache-2.0 synthetic speech).
+train released models only on data that allows commercial use (CC0, CC BY, CC BY-SA, Apache-2.0; never NC).
 
 ## Licence and acknowledgements
 
 - **Code:** [MIT](LICENSE).
-- **Model weights:** CC BY 4.0. `yappy-0.1-beta` is derived from NVIDIA Parakeet TDT 0.6B v3
+- **Model weights:** CC BY-SA 4.0. `yappy-0.1-beta` is derived from NVIDIA Parakeet TDT 0.6B v3
   (© NVIDIA, CC BY 4.0).
 - **Training data:**
-  - Mozilla Common Voice (CC0)
+  - NPTEL Indian English by AI4Bharat (CC BY 3.0), Svarah by AI4Bharat (CC BY 4.0)
+  - Earnings-22 by Rev (CC BY-SA 4.0)
+  - Nigerian accented English (Apache-2.0), speechocean762 (Apache-2.0), Myanmar English accent speech (CC0)
+  - Speech Corpus of English Learners from Mexico, Mozilla Data Collective (CC BY-SA 4.0)
   - VoxPopuli (CC0)
   - LibriSpeech and LibriSpeech-PC (CC BY 4.0)
   - the AMI Meeting Corpus (CC BY 4.0)

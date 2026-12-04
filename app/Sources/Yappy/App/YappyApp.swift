@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = AppIcon.render()
         }
         NSApp.appearance = store.prefs.theme.appearance
-        pill = FloatingPillController(state: state, store: store)
+        pill = FloatingPillController(state: state, store: store) { [weak self] in self?.controller.pillClicked() }
         answer = AnswerHUDController(state: state) { [weak self] in self?.controller.dismissAnswer() }
         controller.start()
         // The welcome guide asks for permissions itself on first launch.

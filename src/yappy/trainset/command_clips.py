@@ -13,7 +13,7 @@ Engines (``--engine``):
   say     macOS system voices. Mac only, and Apple's licence allows personal, non-commercial use only,
           so ``--commercial-only`` refuses these clips. Lab runs only.
 
-Disjoint from the eval set (``yappy.data.commands_synth``, macOS voices):
+Disjoint from the eval set (``yappy.evalsets.commands_synth``, macOS voices):
   * voices: no eval voice is used (Kokoro's are a different engine; ``say`` voices are checked)
   * text: eval sentences and their arguments are excluded from the templates
 Train and dev are voice-disjoint too: ``mix.split_commands`` holds out whole voices, per accent.
@@ -50,10 +50,10 @@ from pathlib import Path
 
 import numpy as np
 
-from yappy.tier1 import manifest as M
-from yappy.tier1.sources import commercial_ok
+from yappy.trainset import manifest as M
+from yappy.trainset.sources import commercial_ok
 
-# Eval voices live in yappy.data.commands_synth.VOICES; these are all different voices.
+# Eval voices live in yappy.evalsets.commands_synth.VOICES; these are all different voices.
 TRAIN_VOICES = {
     "spanish": [f"{n} (Spanish ({c}))" for n in ("Eddy", "Flo", "Grandma", "Grandpa", "Reed", "Rocko", "Sandy",
                                                   "Shelley") for c in ("Spain", "Mexico")],
@@ -172,7 +172,7 @@ class SayVoices:
     variants = (160, 190, 220)  # bank rates
 
     def check(self) -> None:
-        from yappy.data.commands_synth import VOICES as EVAL
+        from yappy.evalsets.commands_synth import VOICES as EVAL
 
         have = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
         for voices in TRAIN_VOICES.values():
@@ -262,7 +262,7 @@ def build(root: Path, n_tts: int = 2500, n_splice: int = 1000, splice_from: list
           seed: int = 0, engine: str = "kokoro", synth=None) -> list[dict]:
     """Render ``n_tts`` TTS clips (``<engine manifest>.jsonl``), the trailing-command bank, and, with
     ``splice_from``, ``n_splice`` spliced clips. ``synth`` replaces the engine's voices (tests)."""
-    from yappy.data.commands_synth import CASES
+    from yappy.evalsets.commands_synth import CASES
 
     eng, synth = ENGINES[engine], synth or voices_for(engine)
     synth.check()
@@ -333,17 +333,19 @@ def _splice_one(job) -> float | None:
     return M.convert(Path(dst), Path(dst), max_sec=30.0)
 
 
-SPLICE_GROUPS = {"nigerian", "spanish", "arabic", "eastern_european"}
+SPLICE_GROUPS = {"nigerian", "spanish", "arabic", "eastern_european", "other_l2"}
 
 
 def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, workers: int = 8,
-           engine: str = "kokoro", commercial_only: bool | None = None) -> list[dict]:
+           engine: str = "kokoro", commercial_only: bool | None = None, tag: str = "") -> list[dict]:
     """Real accented training speech + a trailing command from the bank -> ``<splice source>.jsonl``.
 
     Needs the engine's bank from ``render_bank``. The real speaker's id is kept (their clips are
     train-only already, so speaker-disjointness holds) and ``cmd_voice`` records the bank voice, so
     ``mix`` can keep dev-held voices out of train. ``commercial_only`` (default: on for Kokoro)
-    splices only CC0 / CC BY 4.0 speech, so the result stays commercial-clean.
+    splices only CC0 / CC BY 4.0 speech, so the result stays commercial-clean. ``tag`` writes a
+    separate ``<splice source>_<tag>.jsonl`` (one per speech source, spliced while its audio is on disk);
+    ``mix`` loads them all.
     """
     eng = ENGINES[engine]
     commercial_only = engine == "kokoro" if commercial_only is None else commercial_only
@@ -359,7 +361,7 @@ def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, wo
     for i in range(n_splice):
         r, m = rng.choice(pool)
         b = rng.choice(bank)
-        rel = Path(eng.audio) / f"splice_{i:05d}.flac"
+        rel = Path(eng.audio) / f"splice_{tag + '_' if tag else ''}{i:05d}.flac"
         jobs.append((str(M.resolve(r, m)), str(root / b["audio_filepath"]), str(root / rel),
                      rng.uniform(0.25, 0.7), seed * 1_000_003 + i))
         text = r["text"].rstrip()
@@ -368,7 +370,7 @@ def splice(root: Path, n_splice: int, splice_from: list[Path], seed: int = 0, wo
     durs = M.parallel_map(_splice_one, jobs, workers, "splice")
     rows = [M.row(rel, text, d, r["speaker"], eng.splice_source, "commands", accent=r["group"], cmd_voice=cv)
             for (rel, text, r, cv), d in zip(metas, durs) if d]
-    M.write_jsonl(root / f"{eng.splice_source}.jsonl", rows)
+    M.write_jsonl(root / f"{eng.splice_source}{'_' + tag if tag else ''}.jsonl", rows)
     print(f"  spliced commands ({engine}): {M.summary(rows)}", flush=True)
     return rows
 
@@ -389,4 +391,4 @@ def _degrade(audio: np.ndarray, rng: random.Random) -> np.ndarray:
 if __name__ == "__main__":
     import sys
 
-    print(json.dumps(M.summary(build(Path(sys.argv[1] if len(sys.argv) > 1 else "data/tier1"))), indent=1))
+    print(json.dumps(M.summary(build(Path(sys.argv[1] if len(sys.argv) > 1 else "data/trainset"))), indent=1))

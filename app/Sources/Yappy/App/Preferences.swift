@@ -60,6 +60,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var theme = AppTheme.system
     /// Keep a dormant pill on screen while idle.
     var showPillAlways = false
+    /// Where the user dragged the pill, relative to the screen; nil is bottom centre.
+    var pillPosition: PillPosition?
     /// Stay in the Dock and ⌘-Tab even with no window open.
     var showInDock = false
     /// The window's navigation rail shows icons only (true) or icons with labels.
@@ -87,14 +89,13 @@ struct Preferences: Codable, Equatable, Sendable {
         hasOnboarded = try c.decodeIfPresent(Bool.self, forKey: .hasOnboarded) ?? d.hasOnboarded
         hotkey = (try? c.decodeIfPresent(HotkeyMonitor.Trigger.self, forKey: .hotkey)) ?? d.hotkey
         hotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .hotkeyEnabled) ?? d.hotkeyEnabled
-        // The old `hotkeyMode` (hold / toggle) is dropped: every file stored "hold" by default, and
-        // hold + tap is now the default for everyone.
         tapForHandsFree = try c.decodeIfPresent(Bool.self, forKey: .tapForHandsFree) ?? d.tapForHandsFree
         microphoneUID = try c.decodeIfPresent(String.self, forKey: .microphoneUID)
         playSounds = try c.decodeIfPresent(Bool.self, forKey: .playSounds) ?? d.playSounds
         muteWhileDictating = try c.decodeIfPresent(Bool.self, forKey: .muteWhileDictating) ?? d.muteWhileDictating
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
         showPillAlways = try c.decodeIfPresent(Bool.self, forKey: .showPillAlways) ?? d.showPillAlways
+        pillPosition = try? c.decodeIfPresent(PillPosition.self, forKey: .pillPosition)
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
         sidebarCollapsed = try c.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? d.sidebarCollapsed
         shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext

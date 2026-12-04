@@ -1,4 +1,4 @@
-"""Build the Tier-1 training mix and the held-out sets from whatever per-source manifests exist.
+"""Build the training mix and the held-out sets from whatever per-source manifests exist.
 
 Inputs (in ``<root>``): ``<source>_{train,dev,eval}.jsonl`` from ``sources`` and the command
 clips from ``commands`` (``commands_kokoro[_splice].jsonl``, and in the lab
@@ -37,8 +37,9 @@ import json
 import random
 from pathlib import Path
 
-from yappy.tier1 import manifest as M
-from yappy.tier1.sources import COMMAND_TTS_SOURCES, COMMERCIAL_OK, LICENSES, commercial_ok, row_licenses
+from yappy.trainset import manifest as M
+from yappy.trainset.sources import (COMMAND_TTS_SOURCES, COMMERCIAL_OK, LICENSES, commercial_ok, row_licenses,
+                                 weights_licence)
 
 ACCENT_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2")
 TARGET_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european")  # what Yappy is for
@@ -46,14 +47,16 @@ TARGET_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european")  # what Ya
 # speech, native and L2 speakers), so dictation of everyday talk doesn't regress.
 MIX_GROUPS = (*ACCENT_GROUPS, "conversational")
 DEV_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "native", "conversational", "commands")
-KNOWN_SOURCES = ("afrispeech", "commonvoice", "l2arctic", "voxpopuli", "librispeech_pc", "saa", "ami")
+KNOWN_SOURCES = ("afrispeech", "commonvoice", "l2arctic", "voxpopuli", "voxpopuli_en", "librispeech_pc", "saa", "ami")
 # Hours per group. Arabic is the thinnest source; it gets upsampled to at most MAX_REPEAT x.
 DEFAULT_HOURS = {"nigerian": 120.0, "spanish": 60.0, "arabic": 40.0, "eastern_european": 60.0, "other_l2": 15.0,
                  "conversational": 40.0}
 MAX_REPEAT = 3.0
+ALL = -1.0  # a group's target hours: use its whole pool exactly once (no subsampling, no repeats)
+BALANCED_MAX_REPEAT = 2.0  # --balanced: a thin group may be heard at most twice per epoch
 REPLAY_FRAC = 0.18  # clean native English, as a share of the final mix (spec: 15-20%)
 COMMANDS_REPEAT = 2
-COMMANDS_FRAC = 0.06  # commands as a share of the final mix when commands_frac is used (spec: 5-7%)
+COMMANDS_FRAC = 0.06  # commands as a share of the final mix (spec: 5-7%)
 COMMANDS_MAX_REPEAT = 12.0  # SpecAugment + speed/level variety keep repeats from being memorised
 COMMANDS_DEV_FRAC = 0.15  # share of TTS voices held out of training for dev_commands (per accent family)
 COMMANDS_DEV_MIN_VOICES = 3  # smaller accent families keep every voice in training
@@ -77,7 +80,8 @@ def _load(root: Path) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
             out[split] += rows  # paths are relative to root, like the outputs: no rebase needed
             found.setdefault(source, []).append(split)
             print(f"  loaded {p.name}: {len(rows)} rows", flush=True)
-    for name in COMMAND_MANIFESTS:
+    splices = [p.stem for p in sorted(root.glob("commands_splice_*.jsonl")) + sorted(root.glob("commands_kokoro_splice_*.jsonl"))]
+    for name in (*COMMAND_MANIFESTS, *splices):  # per-source splice manifests: commands_kokoro_splice_<tag>
         cmd = root / f"{name}.jsonl"
         if cmd.exists():
             rows = M.read_jsonl(cmd)
@@ -143,13 +147,20 @@ def _take_hours(rows: list[dict], hours: float, seed: int, max_repeat: float) ->
 def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float = REPLAY_FRAC,
           commands_repeat: int = COMMANDS_REPEAT, max_repeat: float = MAX_REPEAT, seed: int = 0,
           strict: bool = False, min_replay_hours: float = 0.0, commands_frac: float | None = None,
-          commands_max_repeat: float = COMMANDS_MAX_REPEAT, commercial_only: bool = False) -> dict:
+          commands_max_repeat: float = COMMANDS_MAX_REPEAT, commercial_only: bool = False,
+          balanced: float | None = None, source_hours: dict[str, float] | None = None) -> dict:
     """``commands_frac`` (e.g. 0.06) sizes command clips as that share of the final mix (upsampled up
     to ``commands_max_repeat`` x); otherwise every command clip is repeated ``commands_repeat`` times.
     ``commercial_only`` drops every row not licensed CC0 1.0 / CC BY 4.0 / Apache-2.0 (synthetic speech)
-    before anything else."""
+    before anything else. ``balanced`` (hours) gives every target accent group the same hours and caps
+    repeats at ``BALANCED_MAX_REPEAT``, so a thin group is reported as thin instead of memorised.
+    ``source_hours`` caps a source's training rows (e.g. data the base model has already seen) before
+    the groups are sampled; held-out rows are never capped."""
     root = Path(root)
     hours = {**DEFAULT_HOURS, **(hours or {})}
+    if balanced:
+        hours |= {g: float(balanced) for g in TARGET_GROUPS}
+        max_repeat = min(max_repeat, BALANCED_MAX_REPEAT)
     data, found = _load(root)
     for rows in data.values():
         M.assert_no_edacc(rows)
@@ -167,12 +178,24 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     if not any(r["group"] == "commands" for r in data["train"]):
         warnings.append("no usable command clips: the mix has no command training data"
                         + (" (macOS-TTS clips are not commercial-clean: build Kokoro clips with "
-                           "`python -m yappy.tier1 commands --engine kokoro`)" if commercial_only else ""))
+                           "`python -m yappy.trainset commands --engine kokoro`)" if commercial_only else ""))
 
     cmd_rows = [r for r in data["train"] if r["group"] == "commands"]
     cmd_train, cmd_dev = split_commands(cmd_rows)
     data["train"] = [r for r in data["train"] if r["group"] != "commands"] + cmd_train
     data["dev"] += cmd_dev
+
+    capped = {}
+    for src, h in (source_hours or {}).items():
+        mine = sorted((r for r in data["train"] if r["source"] == src), key=lambda r: M.bucket(r["audio_filepath"], "cap"))
+        keep, acc = set(), 0.0
+        for r in mine:
+            if acc >= h:
+                break
+            keep.add(id(r))
+            acc += r["duration"] / 3600
+        capped[src] = {"available_h": round(M.hours(mine), 1), "kept_h": round(acc, 1)}
+        data["train"] = [r for r in data["train"] if r["source"] != src or id(r) in keep]
 
     held = data["dev"] + data["eval"]
     train, dropped = M.decontaminate(data["train"], held)
@@ -182,14 +205,19 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     M.assert_speaker_disjoint({"train": train, "dev": dev, "eval": data["eval"]})
 
     report: dict = {"commercial_only": commercial_only, "sources": found, "licenses": licenses,
+                    "source_caps": capped,
                     "dropped_from_train": dict(dropped), "groups": {}}
     mix: list[dict] = []
     for i, g in enumerate(MIX_GROUPS):
         pool = [r for r in train if r["group"] == g]
-        rows, factor = _take_hours(pool, hours.get(g, 0.0), seed + i, max_repeat)
+        if hours.get(g, 0.0) == ALL:  # the whole pool, once
+            rows, factor = list(pool), 1.0
+        else:
+            rows, factor = _take_hours(pool, hours.get(g, 0.0), seed + i, max_repeat)
         mix += rows
         avail = M.hours(pool)
-        report["groups"][g] = {"available_h": round(avail, 1), "target_h": hours.get(g, 0.0),
+        report["groups"][g] = {"available_h": round(avail, 1),
+                               "target_h": "all" if hours.get(g, 0.0) == ALL else hours.get(g, 0.0),
                                "used_h": round(M.hours(rows), 1), "repeat": factor,
                                "speakers": len({r["speaker"] for r in pool}),
                                "sources": sorted({r["source"] for r in pool}),
@@ -199,9 +227,11 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
         if g in TARGET_GROUPS:
             if not pool:
                 warnings.append(f"{g}: NO training data")
-            elif avail * max_repeat < hours.get(g, 0.0) * 0.5 or avail < THIN_HOURS:
+            elif hours.get(g, 0.0) != ALL and (avail * max_repeat < hours.get(g, 0.0) * 0.5 or avail < THIN_HOURS):
                 warnings.append(f"{g}: thin ({avail:.1f} h available, {M.hours(rows):.1f} h used of "
                                 f"{hours.get(g, 0.0):g} h target)")
+            elif avail < THIN_HOURS:
+                warnings.append(f"{g}: thin ({avail:.1f} h available)")
     empty = [g for g in TARGET_GROUPS if not report["groups"][g]["available_h"]]
     if strict and empty:
         raise ValueError(f"--strict: no training data for {', '.join(empty)} (warnings: {warnings})")
@@ -296,6 +326,9 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     assert not any(leaks.values()), f"held-out leak: {leaks}"
     M.assert_speaker_disjoint({"train": mix, "dev": dev_rows, "eval": data["eval"]})
 
+    used = {g: report["groups"][g]["used_h"] for g in TARGET_GROUPS}
+    report["balance"] = {"target_h_per_accent": balanced, "max_repeat": max_repeat, "used_h": used,
+                         "min_over_max": round(min(used.values()) / max(used.values()), 2) if max(used.values()) else 0.0}
     report |= {"train": {"clips": len(mix), "hours": round(total_h, 1), "speakers": len({r["speaker"] for r in mix})},
                "dev": M.summary(dev_rows), "eval": evals, "warnings": warnings,
                "leaks": leaks,
@@ -304,7 +337,9 @@ def build(root: Path, hours: dict[str, float] | None = None, replay_frac: float 
     if commercial_only:  # belt and braces: nothing written may carry another licence
         bad = [r["audio_filepath"] for r in mix + dev_rows + data["eval"] if not commercial_ok(r)]
         assert not bad, f"--commercial-only leak: {bad[:5]}"
-        report["checks"].append("CC0 / CC BY 4.0 / Apache-2.0 only (--commercial-only)")
+        report["checks"].append("release licences only: CC0 / CC BY / CC BY-SA / Apache-2.0 (--commercial-only)")
+    kept = {l for v in licenses.values() for l in v.get("kept_licenses", [])}
+    report["weights_licence"] = weights_licence(kept)
     (root / "mix_report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     for w in warnings:
@@ -334,11 +369,82 @@ def license_report(data: dict[str, list[dict]], commercial_only: bool) -> dict[s
     out: dict[str, dict] = {}
     for rows in data.values():
         for r in rows:
-            s = out.setdefault(r["source"], {"licenses": set(), "commercial_ok": True, "rows": 0, "refused_rows": 0})
-            s["licenses"].update(row_licenses(r))
+            s = out.setdefault(r["source"], {"licenses": set(), "kept_licenses": set(), "commercial_ok": True,
+                                             "rows": 0, "refused_rows": 0})
+            lic = row_licenses(r)
+            s["licenses"].update(lic)
             ok = commercial_ok(r)
             s["commercial_ok"] &= ok
             s["rows"] += 1
             s["refused_rows"] += commercial_only and not ok
-    return {k: v | {"licenses": sorted(v["licenses"])} for k, v in sorted(out.items())}
+            if ok or not commercial_only:
+                s["kept_licenses"].update(lic)
+    return {k: v | {"licenses": sorted(v["licenses"]), "kept_licenses": sorted(v["kept_licenses"])}
+            for k, v in sorted(out.items())}
+
+
+REPORT_GROUPS = ("nigerian", "spanish", "arabic", "eastern_european", "other_l2", "conversational")
+WATCHED_DEV = ("conversational", "native", "commands")  # the curves that must exist to judge a run
+
+
+def check_report(report: dict, commands_share=(0.04, 0.08), replay_share=(0.15, 0.20),
+                 min_balance: float = 0.5) -> tuple[list[str], list[str], str]:
+    """Read a ``mix_report.json`` before spending GPU hours on it: (errors, warnings, Markdown summary).
+
+    Errors (the run must not train on this): not built with ``--commercial-only``, a kept row under
+    a licence other than CC0 / CC BY 4.0 / Apache-2.0, any non-zero leak count, or a missing dev set
+    for the curves that decide the run (conversational, native, commands). Thin groups and shares
+    off target are warnings: the numbers are in the summary.
+    """
+    errors: list[str] = []
+    warnings = list(report.get("warnings", []))
+    if not report.get("commercial_only"):
+        errors.append("not built with --commercial-only")
+    kept = sorted({l for v in report.get("licenses", {}).values()
+                   for l in v.get("kept_licenses", v["licenses"] if v.get("commercial_ok") else [])})
+    bad = [l for l in kept if l not in COMMERCIAL_OK]
+    if bad:
+        errors.append(f"kept rows under non-commercial licences: {bad}")
+    leaks = {k: v for k, v in report.get("leaks", {}).items() if v}
+    if leaks or not report.get("leaks"):
+        errors.append(f"leaks: {leaks or 'no leak report'}")
+    missing = [g for g in WATCHED_DEV if g not in report.get("dev", {})]
+    if missing:
+        errors.append(f"no dev set for {', '.join(missing)}: their val WER can't be watched")
+    groups = report.get("groups", {})
+    cmd, replay = groups.get("commands", {}), groups.get("native_replay", {})
+    if not commands_share[0] <= cmd.get("share", 0.0) <= commands_share[1]:
+        warnings.append(f"commands are {cmd.get('share', 0.0):.1%} of the mix (target ~6%)")
+    if not replay_share[0] <= replay.get("share", 0.0) <= replay_share[1]:
+        warnings.append(f"native replay is {replay.get('share', 0.0):.1%} of the mix (target 15-20%)")
+    bal = report.get("balance", {})
+    if bal.get("used_h") and bal.get("min_over_max", 1.0) < min_balance:
+        thin = [g for g, h in bal["used_h"].items() if h < max(bal["used_h"].values()) * min_balance]
+        warnings.append(f"unbalanced accents: {', '.join(thin)} get under {min_balance:.0%} of the largest group's "
+                        f"hours ({bal['used_h']})")
+
+    lines = [f"train: {report.get('train', {}).get('hours', 0)} h, {report.get('train', {}).get('clips', 0)} clips, "
+             f"{report.get('train', {}).get('speakers', 0)} speakers", "",
+             "| group | speakers | available h | used h | target h | repeat | sources |", "|---|---|---|---|---|---|---|"]
+    for g in REPORT_GROUPS:
+        r = groups.get(g, {})
+        lines.append(f"| {g} | {r.get('speakers', 0)} | {r.get('available_h', 0)} | {r.get('used_h', 0)} | "
+                     f"{r.get('target_h', 0)} | {r.get('repeat', '-')} | {', '.join(r.get('sources', [])) or '-'} |")
+    lines.append(f"| native replay | - | {replay.get('available_h', 0)} | {replay.get('used_h', 0)} | "
+                 f"{replay.get('share', 0):.1%} of mix | - | - |")
+    lines.append(f"| commands | {cmd.get('voices', 0)} voices | {cmd.get('unique_h', 0)} | {cmd.get('used_h', 0)} | "
+                 f"{cmd.get('share', 0):.1%} of mix | {cmd.get('repeat', '-')} | "
+                 f"{', '.join(f'{k} {v}' for k, v in cmd.get('sources', {}).items()) or '-'} |")
+    by_accent = groups.get("nigerian", {}).get("by_accent")
+    if by_accent:
+        lines += ["", "Nigerian / West African by label: " + ", ".join(
+            f"{k} {v['speakers']} spk / {v['available_h']} h" for k, v in by_accent.items())]
+    if bal.get("used_h"):
+        lines += ["", f"accent balance (used h, min/max {bal['min_over_max']}): "
+                  + ", ".join(f"{g} {h}" for g, h in bal["used_h"].items())]
+    lines += ["", "dev: " + ", ".join(f"{g} {v['clips']}" for g, v in report.get("dev", {}).items()),
+              "eval: " + ", ".join(f"{g} {v.get('clips', 0)}" for g, v in report.get("eval", {}).items()),
+              "kept licences: " + ", ".join(kept),
+              f"weights must be released under: {report.get('weights_licence', '?')}"]
+    return errors, warnings, "\n".join(lines)
 

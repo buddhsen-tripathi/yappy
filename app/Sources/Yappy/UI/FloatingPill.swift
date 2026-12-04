@@ -1,17 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// A borderless, non-activating panel at the bottom centre of the active screen that never takes focus
-/// or clicks, so the app being dictated into keeps the keyboard.
+/// Where the user put the pill, as fractions of a screen's visible area: the pill's centre across
+/// (0 = left, 1 = right) and its bottom edge up (0 = bottom, 1 = top). Fractions rather than points,
+/// so the pill lands in the same spot on whichever screen the user is on.
+struct PillPosition: Codable, Equatable, Sendable {
+    var x: Double
+    var y: Double
+}
+
+/// A borderless, non-activating panel on the screen the user is working on. It never takes focus, so
+/// the app being dictated into keeps the keyboard. Its transparent area passes clicks through; the
+/// pill itself can be clicked (same as tapping the key), dragged anywhere, and right-clicked back
+/// to the bottom centre.
 @MainActor
 final class FloatingPillController {
     private let panel: NSPanel
     private let state: AppState
     private let store: PreferencesStore
-    private static let size = NSSize(width: 360, height: 72)
-    private static let bottomInset: CGFloat = 28
+    private var screenObserver: NSObjectProtocol?
+    nonisolated static let size = NSSize(width: 360, height: 72)
+    nonisolated static let bottomInset: CGFloat = 28
 
-    init(state: AppState, store: PreferencesStore) {
+    init(state: AppState, store: PreferencesStore, onClick: @escaping @MainActor () -> Void = {}) {
         self.state = state
         self.store = store
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -22,11 +33,20 @@ final class FloatingPillController {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false  // the pill draws its own
-        panel.ignoresMouseEvents = true
+        // ignoresMouseEvents is left unset on purpose: a clear window then ignores clicks only where it
+        // is transparent, so the pill takes clicks and everything around it passes through.
         panel.hidesOnDeactivate = false
-        let host = NSHostingView(rootView: PillView(state: state, store: store))
+        let host = PillHostingView(rootView: PillView(state: state, store: store))
         host.sizingOptions = []
+        host.onClick = onClick
+        host.onReset = { [weak self] in self?.moved(to: nil) }
+        host.onMoved = { [weak self] origin in self?.dropped(at: origin) }
         panel.contentView = host
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.panel.isVisible == true { self?.place() } }
+        }
         observe()
     }
 
@@ -39,10 +59,14 @@ final class FloatingPillController {
         }
     }
 
+    private var lastPhase: AppState.Phase?
+
     private func update(for phase: AppState.Phase, always: Bool) {
+        defer { lastPhase = phase }
         switch phase {
         case _ where always, .listening, .transcribing, .acting, .error:
-            if !panel.isVisible {
+            // Each new dictation goes to the screen the user is on, even when the pill never hid.
+            if !panel.isVisible || (phase == .listening && lastPhase != .listening) {
                 place()
                 panel.orderFrontRegardless()
             }
@@ -51,12 +75,95 @@ final class FloatingPillController {
         }
     }
 
-    /// Bottom centre of the screen the mouse is on: where the user's attention is.
-    private func place() {
+    /// The screen the mouse is on: where the user's attention is.
+    private var currentScreen: NSScreen? {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+
+    private func place() {
+        guard let visible = currentScreen?.visibleFrame else { return }
+        panel.setFrameOrigin(Self.origin(in: visible, position: store.prefs.pillPosition))
+    }
+
+    /// Where the panel goes on a screen: bottom centre by default, or the saved spot, always fully
+    /// inside the visible area (menu bar and Dock excluded).
+    nonisolated static func origin(in visible: NSRect, position: PillPosition?, size: NSSize = size,
+                                   inset: CGFloat = bottomInset) -> NSPoint {
+        let x, y: CGFloat
+        if let position {
+            x = visible.minX + visible.width * position.x - size.width / 2
+            y = visible.minY + visible.height * position.y
+        } else {
+            (x, y) = (visible.midX - size.width / 2, visible.minY + inset)
+        }
+        return NSPoint(x: min(max(x, visible.minX), visible.maxX - size.width),
+                       y: min(max(y, visible.minY), visible.maxY - size.height))
+    }
+
+    /// The saved spot for a panel dropped at `origin` on a screen.
+    nonisolated static func position(of origin: NSPoint, in visible: NSRect, size: NSSize = size) -> PillPosition {
+        PillPosition(x: Double((origin.x + size.width / 2 - visible.minX) / visible.width),
+                     y: Double((origin.y - visible.minY) / visible.height))
+    }
+
+    private func dropped(at origin: NSPoint) {
+        let centre = NSPoint(x: origin.x + Self.size.width / 2, y: origin.y + Self.size.height / 2)
+        let screen = NSScreen.screens.first { NSMouseInRect(centre, $0.frame, false) } ?? currentScreen
         guard let visible = screen?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: visible.midX - Self.size.width / 2, y: visible.minY + Self.bottomInset))
+        let snapped = Self.origin(in: visible, position: Self.position(of: origin, in: visible))
+        panel.setFrameOrigin(snapped)
+        moved(to: Self.position(of: snapped, in: visible))
+    }
+
+    private func moved(to position: PillPosition?) {
+        store.prefs.pillPosition = position
+        if position == nil { place() }
+    }
+}
+
+/// Click, drag and right-click on the pill. A press that moves more than a few points is a drag;
+/// otherwise it's a click when the mouse comes back up. A right-click puts the pill back in its default
+/// place (not a double-click: its first click would already start or stop a dictation).
+final class PillHostingView: NSHostingView<PillView> {
+    var onClick: (@MainActor () -> Void)?
+    var onReset: (@MainActor () -> Void)?
+    var onMoved: (@MainActor (NSPoint) -> Void)?
+    private var press: (mouse: NSPoint, origin: NSPoint, dragging: Bool)?
+    private static let dragThreshold: CGFloat = 3
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }  // one click, even in the background
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        press = (NSEvent.mouseLocation, window.frame.origin, false)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        press = nil
+        onReset?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, var p = press else { return }
+        let now = NSEvent.mouseLocation
+        let (dx, dy) = (now.x - p.mouse.x, now.y - p.mouse.y)
+        if !p.dragging, hypot(dx, dy) < Self.dragThreshold { return }
+        p.dragging = true
+        press = p
+        window.setFrameOrigin(NSPoint(x: p.origin.x + dx, y: p.origin.y + dy))
+        NSCursor.closedHand.set()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { press = nil }
+        guard let p = press, let window else { return }
+        if p.dragging {
+            NSCursor.arrow.set()
+            onMoved?(window.frame.origin)
+        } else {
+            onClick?()
+        }
     }
 }
 

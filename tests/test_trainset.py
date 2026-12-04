@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from yappy.tier1 import manifest as M
-from yappy.tier1 import mix
-from yappy.tier1.sources import cv_accent, cv_group
+from yappy.trainset import manifest as M
+from yappy.trainset import mix
+from yappy.trainset.sources import cv_accent, cv_group
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 
@@ -89,7 +89,7 @@ def test_cv_accent_labels(label, accent):
 
 
 def test_commonvoice_records_west_african_labels(tmp_path):
-    from yappy.tier1.sources import build_commonvoice
+    from yappy.trainset.sources import build_commonvoice
 
     cv = tmp_path / "cv"
     (cv / "clips").mkdir(parents=True)
@@ -106,8 +106,40 @@ def test_commonvoice_records_west_african_labels(tmp_path):
     west = [r for r in rows if r["group"] == "nigerian"]
     assert {r["accent"] for r in west} == {"nigerian", "ghanaian", "west african", "yoruba"}
     assert len({r["speaker"] for r in west}) == 4
-    assert not any(r["group"] == "nigerian" for r in rows if "Kenyan" in r["text"])
-    assert all("accent" not in r for r in rows if r["group"] != "nigerian")
+    kenyan = [r for r in rows if r["speaker"] == "cv:spk4"]
+    assert kenyan and all(r["group"] == "other_l2" and r["accent"] == "african" for r in kenyan)
+    assert all("accent" not in r for r in rows if r["group"] in ("eastern_european", "native"))
+
+
+@pytest.mark.parametrize("label,hit", [
+    ("India and South Asia (India, Pakistan, Sri Lanka)", ("other_l2", "south_asian")), ("indian", ("other_l2", "south_asian")),
+    ("african", ("other_l2", "african")), ("Southern African (South Africa, Zimbabwe, Namibia)", ("other_l2", "african")),
+    ("hongkong", ("other_l2", "east_asian")), ("Filipino", ("other_l2", "east_asian")),
+    ("German English,Non native speaker", ("other_l2", "european")),
+    ("West African", ("nigerian", "west african")), ("Polish", ("eastern_european", None)),
+    ("United States English", ("native", None)), ("Canadian English", None), ("", None),
+])
+def test_cv_classify_regions(label, hit):
+    from yappy.trainset.sources import cv_classify
+
+    assert cv_classify(label) == hit
+
+
+def test_cv_pick_applies_hour_budgets_before_any_audio(tmp_path):
+    from yappy.trainset.sources import cv_pick
+
+    rows = [{"client_id": f"{acc[:3]}{s}", "path": f"{acc[:3]}{s}_{i}.mp3", "sentence": f"Line {i} from {s}.",
+             "accents": acc} for acc in ("indian", "African", "Polish") for s in range(40) for i in range(30)]
+    durations = {r["path"]: 6.0 for r in rows}
+    splits = cv_pick(rows, tmp_path / "cv", durations, budgets={"other_l2:south_asian": 0.5, "eastern_european": None})
+    train = splits["train"]
+    hours = lambda key: sum(r["duration"] for r in train if r.get("accent", r["group"]) == key) / 3600
+    assert 0.5 <= hours("south_asian") < 0.5 + 6 / 3600 + 1e-9  # stops right after the budget
+    dev_african = sum(r["duration"] for r in splits["dev"] if r.get("accent") == "african") / 3600
+    assert hours("african") + dev_african == pytest.approx(40 * 30 * 6 / 3600)  # no budget, no eval split
+    assert not any(r["group"] == "other_l2" for r in splits["eval"])
+    assert any(r["group"] == "eastern_european" for r in splits["eval"])  # target accents keep held-out speakers
+    assert all(r["src"].endswith(".mp3") for r in train) and not (tmp_path / "cv").exists()
 
 
 # -- mix ----------------------------------------------------------------------
@@ -299,7 +331,7 @@ def test_spliced_rows_with_held_command_voice_stay_out_of_train():
 def test_splice_from_bank_without_say(tmp_path):
     import numpy as np
 
-    from yappy.tier1 import commands
+    from yappy.trainset import command_clips as commands
 
     t = np.linspace(0, 1, 16000, dtype=np.float32)
     M.write_flac(0.3 * np.sin(2 * np.pi * 220 * t), tmp_path / "audio/commands/bank/press_enter.flac")
@@ -356,32 +388,11 @@ def test_top_checkpoints_falls_back_to_filenames(tmp_path):
                                                            "r--val_wer=0.1300-step=90.ckpt"]
 
 
-def test_afrispeech_mirror_rowgroup_arrays_and_accent_filter(tmp_path):
-    pa = pytest.importorskip("pyarrow")
-    import numpy as np
-    import pyarrow.parquet as pq
-
-    from yappy.tier1 import sources
-
-    wave = (0.1 * np.sin(np.linspace(0, 400, 32000))).astype(np.float32).tolist()
-    rows = [
-        {"speaker_id": "s1", "audio_id": "a/1", "transcript": "The patient is stable today.", "accent": "yoruba",
-         "country": "US", "audio": {"array": wave, "sampling_rate": 16000, "path": "1.wav"}},
-        {"speaker_id": "s2", "audio_id": "a/2", "transcript": "Habari ya asubuhi rafiki.", "accent": "swahili",
-         "country": "KE", "audio": {"array": wave, "sampling_rate": 16000, "path": "2.wav"}},
-    ]
-    f = tmp_path / "train-00000-of-00001.parquet"
-    pq.write_table(pa.Table.from_pylist(rows), f)
-    out = sources._afrispeech_rowgroup((str(f), 0, str(tmp_path)))
-    assert [r["spk"] for r in out] == ["s1"]  # Yoruba counts even when living abroad; Swahili does not
-    assert out[0]["d"] == pytest.approx(2.0) and (tmp_path / out[0]["rel"]).exists()
-
-
 # -- punctuation / casing projection ---------------------------------------------------
 
 
 def test_project_takes_format_from_hyp_and_words_from_ref():
-    from yappy.tier1.punct import project
+    from yappy.trainset.punct import project
 
     ref = "in my last intervention I would I would also link to what Mrs Burs has said to Mr McCreevy"
     hyp = "In my last intervention, I would I would also link to what Ms Bires has said to Mr McCreevy."
@@ -392,7 +403,7 @@ def test_project_takes_format_from_hyp_and_words_from_ref():
 
 
 def test_project_fixes_shouting_and_falls_back_when_hyp_is_unrelated():
-    from yappy.tier1.punct import project
+    from yappy.trainset.punct import project
 
     out, _ = project("INJECTABLE, INJECTION TIGAN, 100MG/ML. BP stable", "injectable, injection tigan, hundred mg per ml.")
     assert out.startswith("Injectable, injection tigan,") and "BP stable" in out and out.endswith(".")
@@ -400,18 +411,6 @@ def test_project_fixes_shouting_and_falls_back_when_hyp_is_unrelated():
     assert out == "The cat sat on the mat." and ov == 0.0
     assert project("BP 230/170 on presentation, most likely from HTN .", "")[0] == \
         "BP 230/170 on presentation, most likely from HTN."
-
-
-def test_wise_ft_interpolate():
-    torch = pytest.importorskip("torch")
-    from wise_ft import interpolate
-
-    tuned = {"w": torch.full((2,), 1.0), "n": torch.tensor(5)}
-    base = {"w": torch.full((2,), 3.0), "n": torch.tensor(9)}
-    out = interpolate(tuned, base, 0.7)
-    assert torch.allclose(out["w"], torch.full((2,), 1.6)) and int(out["n"]) == 5
-    with pytest.raises(ValueError):
-        interpolate({"w": torch.zeros(2)}, {"v": torch.zeros(2)}, 0.5)
 
 
 def test_compact_encoder_selects_middle_ffn_weights():
@@ -430,13 +429,19 @@ def test_compact_encoder_selects_middle_ffn_weights():
 
 
 def test_ami_text_drops_fillers_and_restores_i():
-    from yappy.tier1.sources import ami_text
+    from yappy.trainset.sources import ami_text
 
     assert ami_text("UM I THINK WE'RE GONNA MEET UP") == "I think we're gonna meet up"
     assert ami_text("I'M NOT SURE UH") == "I'm not sure"
     assert ami_text("YEAH") is None  # one word
     assert ami_text("MM-HMM UH-HUH") is None  # fillers only
     assert ami_text("YEAH OKAY", min_words=3) is None
+    # Spelled acronyms are joined the way Parakeet writes them; false starts are dropped.
+    assert ami_text("AND BACK LIGHT L. E. D. S") == "and back light LEDs"
+    assert ami_text("IT HAS A L. C. D. AND A T. V.") == "it has a LCD and a TV"
+    assert ami_text("W SO WE D WE JUST NEED THIS") == "so we we just need this"
+    assert ami_text("NO I THINK TH THE THE TOP BUTTONS") == "no I think the the top buttons"
+    assert ami_text("IT'S EASY TO KNOW M IF I PUSH IT") == "it's easy to know if I push it"
 
 
 def _fake_ami(tmp_path):
@@ -478,7 +483,7 @@ def _fake_ami(tmp_path):
 def test_build_ami_splits_formats_and_drops_shared_speakers(tmp_path, monkeypatch):
     import huggingface_hub
 
-    from yappy.tier1 import sources
+    from yappy.trainset import sources
 
     class LocalFS:
         def open(self, path):
@@ -530,7 +535,7 @@ def _licensed_world(tmp_path):
 
 
 def test_row_licenses_follow_spliced_speech():
-    from yappy.tier1.sources import commercial_ok, row_licenses
+    from yappy.trainset.sources import commercial_ok, row_licenses
 
     assert row_licenses(_row("cv:1", "a b c d", "spanish", "commonvoice")) == ["CC0 1.0"]
     assert commercial_ok(_row("ami:1", "a b c d", "conversational", "ami"))
@@ -567,7 +572,7 @@ def test_commercial_only_refuses_non_commercial_sources_everywhere(tmp_path):
     assert rep["licenses"]["saa"]["refused_rows"] == 1
     assert rep["licenses"]["commands_tts"]["refused_rows"] == 200
     assert rep["licenses"]["commonvoice"]["refused_rows"] == 0
-    assert "CC0 / CC BY 4.0 / Apache-2.0 only (--commercial-only)" in rep["checks"]
+    assert "release licences only: CC0 / CC BY / CC BY-SA / Apache-2.0 (--commercial-only)" in rep["checks"]
     refused = next(w for w in rep["warnings"] if w.startswith("--commercial-only refused"))
     assert all(s in refused for s in ("afrispeech", "saa", "commands_tts", "commands_splice"))
     assert any("not commercial-clean" in w for w in rep["warnings"])
@@ -626,7 +631,7 @@ def test_conversational_validation_group(tmp_path):
 class _FakeKokoro:
     """Stands in for KokoroVoices: same voice table, a tone instead of speech."""
 
-    from yappy.tier1.commands import KOKORO_VOICES as voices
+    from yappy.trainset.command_clips import KOKORO_VOICES as voices
     variants = (0.85, 1.0, 1.15)
 
     def __init__(self):
@@ -645,8 +650,8 @@ class _FakeKokoro:
 
 
 def test_kokoro_build_tags_rows_and_renders_bank_without_say(tmp_path):
-    from yappy.tier1 import commands
-    from yappy.tier1.sources import commercial_ok, row_licenses
+    from yappy.trainset import command_clips as commands
+    from yappy.trainset.sources import commercial_ok, row_licenses
 
     synth = _FakeKokoro()
     rows = commands.build(tmp_path, n_tts=40, n_splice=0, engine="kokoro", synth=synth)
@@ -666,7 +671,7 @@ def test_kokoro_build_tags_rows_and_renders_bank_without_say(tmp_path):
 
 
 def test_kokoro_splice_uses_only_commercial_clean_speech(tmp_path):
-    from yappy.tier1 import commands
+    from yappy.trainset import command_clips as commands
 
     commands.render_bank(tmp_path, "kokoro", _FakeKokoro())
     tone = 0.2 * np.sin(2 * np.pi * 150 * np.linspace(0, 3, 48000, dtype=np.float32))
@@ -687,7 +692,7 @@ def test_kokoro_splice_uses_only_commercial_clean_speech(tmp_path):
 
 
 def _kokoro_rows(per_voice=6):
-    from yappy.tier1.commands import KOKORO_VOICES
+    from yappy.trainset.command_clips import KOKORO_VOICES
 
     return [M.row(f"audio/commands_kokoro/{v}_{i}.flac", f"Yappy, search the folder number {i} now.", 2.5,
                   f"kokoro:{v}", "commands_kokoro", "commands", accent=acc)
@@ -734,8 +739,9 @@ def test_commercial_only_keeps_kokoro_commands_and_refuses_say_afrispeech_l2arct
                                                          "commands_kokoro_splice"}
     assert not any(r["speaker"].startswith(("afrispeech:", "l2arctic:", "tts:")) for r in train + held_out)
     lic = rep["licenses"]
-    assert lic["commands_kokoro"] == {"licenses": ["Apache-2.0"], "commercial_ok": True, "rows": 222,
-                                      "refused_rows": 0}
+    assert lic["commands_kokoro"] == {"licenses": ["Apache-2.0"], "kept_licenses": ["Apache-2.0"],
+                                      "commercial_ok": True, "rows": 222, "refused_rows": 0}
+    assert lic["commands_kokoro_splice"]["kept_licenses"] == ["Apache-2.0", "CC0 1.0"]
     assert lic["commands_kokoro_splice"]["refused_rows"] == 5  # the AfriSpeech-speech splices
     assert lic["commands_tts"]["refused_rows"] == 200 and lic["l2arctic"]["refused_rows"] == 80
     refused = next(w for w in rep["warnings"] if w.startswith("--commercial-only refused"))
@@ -764,3 +770,152 @@ def test_mix_report_breaks_groups_down_by_source_and_accent(tmp_path):
     assert {k: v["speakers"] for k, v in ng["by_accent"].items()} == {"ghanaian": 2, "nigerian": 3, "yoruba": 1}
     assert ng["by_accent"]["nigerian"]["available_h"] == pytest.approx(0.25)
     assert sum(v["used_h"] for v in ng["by_accent"].values()) == pytest.approx(ng["used_h"], abs=0.05)
+
+
+# -- Phase 2 gates: mix report check, live curves ------------------------------------------
+
+
+def test_check_report_passes_a_clean_release_mix_and_names_what_is_missing(tmp_path):
+    _licensed_world(tmp_path)
+    _write(tmp_path, "commands_kokoro.jsonl", _kokoro_rows())
+    hours = {"nigerian": 0.5, "spanish": 0.5, "conversational": 0.2}
+    errors, _, summary = mix.check_report(mix.build(tmp_path, hours, commercial_only=True))
+    assert errors == ["no dev set for native: their val WER can't be watched"]
+    _write(tmp_path, "librispeech_pc_dev.jsonl",
+           [_row(f"librispeech:d{s}", f"native dev {s} line {i} aloud", "native", "librispeech_pc", 6.0)
+            for s in range(3) for i in range(10)])
+    errors, warnings, summary = mix.check_report(mix.build(tmp_path, hours, commercial_only=True))
+    assert errors == []
+    assert "| conversational |" in summary and "commands_kokoro" in summary
+    assert "kept licences: Apache-2.0, CC BY 4.0, CC0 1.0" in summary
+
+
+def test_check_report_fails_lab_mixes_and_leaks(tmp_path):
+    _licensed_world(tmp_path)
+    rep = mix.build(tmp_path, {"nigerian": 0.5, "spanish": 0.5, "conversational": 0.2})
+    errors, _, _ = mix.check_report(rep)
+    assert "not built with --commercial-only" in errors
+    assert any("non-commercial licences" in e and "CC BY-NC-SA 4.0" in e for e in errors)
+    leaky = rep | {"commercial_only": True, "leaks": {**rep["leaks"], "train_speakers_in_dev_or_eval": 2}}
+    assert any(e.startswith("leaks:") for e in mix.check_report(leaky)[0])
+
+
+def test_curves_verdict_guards_conversational_and_native():
+    from curves import table, verdict
+
+    base = {"step": 0, "val_wer": 0.10, "conversational": 0.20, "native": 0.05, "nigerian": 0.30, "commands": 0.40}
+    good = {"step": 500, "val_wer": 0.08, "conversational": 0.199, "native": 0.05, "nigerian": 0.25, "commands": 0.2}
+    drift = {"step": 1000, "val_wer": 0.07, "conversational": 0.213, "native": 0.05, "nigerian": 0.24, "commands": 0.2}
+    lines, ok = verdict([base, good])
+    assert ok and any("conversational" in l and "flat or better" in l for l in lines)
+    assert any("nigerian" in l and "dropping" in l for l in lines)
+    lines, ok = verdict([base, good, drift])  # best val_wer is the drifting checkpoint: +1.3 pt
+    assert not ok and any("conversational" in l and "REGRESSED" in l and "+1.30 pt" in l for l in lines)
+    assert verdict([base]) == (["only the baseline so far"], True)
+    assert "| baseline |" in table([base, good]) and "(-5.0)" in table([base, good])
+
+
+def test_balanced_mix_gives_every_accent_the_same_hours_and_caps_repeats(tmp_path):
+    def world(n_ng, n_ar):
+        _write(tmp_path, "commonvoice_train.jsonl",
+               [_row(f"cv:ng{s}", f"nigerian speaker {s} says line {i} today", "nigerian", "commonvoice", 10.0)
+                for s in range(n_ng) for i in range(30)]
+               + [_row(f"cv:ar{s}", f"arabic speaker {s} says line {i} today", "arabic", "commonvoice", 10.0)
+                  for s in range(n_ar) for i in range(30)]
+               + [_row(f"cv:es{s}", f"spanish speaker {s} says line {i} today", "spanish", "commonvoice", 10.0)
+                  for s in range(n_ng) for i in range(30)])
+        _write(tmp_path, "librispeech_pc_train.jsonl",
+               [_row(f"librispeech:{s}", f"native {s} reads line {i} aloud", "native", "librispeech_pc", 12.0)
+                for s in range(10) for i in range(100)])
+
+    world(n_ng=24, n_ar=2)  # 2 h Nigerian and Spanish, ~0.17 h Arabic
+    rep = mix.build(tmp_path, balanced=0.5, commercial_only=True)
+    used = rep["balance"]["used_h"]
+    assert used["nigerian"] == pytest.approx(0.5, abs=0.02) and used["spanish"] == pytest.approx(0.5, abs=0.02)
+    assert rep["groups"]["arabic"]["repeat"] <= 2.0 and used["arabic"] == pytest.approx(0.33, abs=0.05)
+    assert rep["groups"]["nigerian"]["target_h"] == rep["groups"]["arabic"]["target_h"] == 0.5
+    _, warnings, summary = mix.check_report(rep)
+    assert "accent balance" in summary
+    assert any(w.startswith("unbalanced accents") and "arabic" in w and "eastern_european" in w for w in warnings)
+    assert not any(w.startswith("unbalanced") and "nigerian" in w.split(":")[1].split("get")[0] for w in warnings)
+
+
+def test_mix_all_uses_a_pool_once_and_loads_per_source_splices(tmp_path):
+    _write(tmp_path, "voxpopuli_en_train.jsonl",
+           [M.row(f"audio/voxpopuli_en/{s}_{i}.flac", f"member {s} speaks about item {i} today", 10.0,
+                  f"voxpopuli:{s}", "voxpopuli_en", "other_l2", accent="european") for s in range(20) for i in range(20)])
+    _write(tmp_path, "librispeech_pc_train.jsonl",
+           [_row(f"librispeech:{s}", f"native {s} reads line {i} aloud", "native", "librispeech_pc", 12.0)
+            for s in range(10) for i in range(100)])
+    _write(tmp_path, "commands_kokoro.jsonl", _kokoro_rows())
+    for tag in ("cv", "vp"):
+        _write(tmp_path, f"commands_kokoro_splice_{tag}.jsonl",
+               [M.row(f"audio/commands_kokoro/splice_{tag}_{i:05d}.flac", f"{tag} speech {i} goes on. Press enter.", 5.0,
+                      f"voxpopuli:{i}", "commands_kokoro_splice", "commands", accent="other_l2",
+                      cmd_voice="kokoro:ef_dora") for i in range(3)])
+    rep = mix.build(tmp_path, {"other_l2": mix.ALL}, commercial_only=True)
+    g = rep["groups"]["other_l2"]
+    assert g["target_h"] == "all" and g["repeat"] == 1.0 and g["used_h"] == g["available_h"]
+    assert {"commands_kokoro_splice_cv", "commands_kokoro_splice_vp"} <= set(rep["sources"]["commands"])
+    assert rep["groups"]["commands"]["sources"]["commands_kokoro_splice"] > 0  # some held out as dev phrasings
+    assert rep["licenses"]["voxpopuli_en"]["kept_licenses"] == ["CC0 1.0"]
+
+
+def test_splice_tag_names_outputs_per_source(tmp_path):
+    from yappy.trainset import command_clips as commands
+
+    commands.render_bank(tmp_path, "kokoro", _FakeKokoro())
+    tone = 0.2 * np.sin(2 * np.pi * 150 * np.linspace(0, 3, 48000, dtype=np.float32))
+    M.write_flac(tone, tmp_path / "audio/vp/a.flac")
+    src = tmp_path / "voxpopuli_en_train.jsonl"
+    M.write_jsonl(src, [M.row("audio/vp/a.flac", "We met in Brussels", 3.0, "voxpopuli:1", "voxpopuli_en", "other_l2")])
+    rows = commands.splice(tmp_path, 2, [src], workers=1, tag="vp")
+    assert len(rows) == 2 and all("/splice_vp_" in r["audio_filepath"] for r in rows)
+    assert (tmp_path / "commands_kokoro_splice_vp.jsonl").exists()
+
+
+def test_convert_all_resumes_after_a_killed_worker(tmp_path, monkeypatch):
+    from concurrent.futures.process import BrokenProcessPool
+
+    from yappy.trainset import sources
+
+    calls = []
+
+    def flaky(fn, items, workers, desc=""):
+        calls.append(workers)
+        if len(calls) == 1:
+            raise BrokenProcessPool("worker killed")
+        return [1.0 for _ in items]
+
+    monkeypatch.setattr(M, "parallel_map", flaky)
+    assert sources._convert_all(tmp_path, [("a", "b")] * 3, 8, "test") == [1.0, 1.0, 1.0]
+    assert calls == [8, 4]
+
+
+def test_mp3_is_decoded_by_ffmpeg_not_libsndfile(monkeypatch):
+    import subprocess
+
+    import soundfile
+
+    monkeypatch.setattr(soundfile, "read", lambda *a, **k: (_ for _ in ()).throw(AssertionError("libsndfile used")))
+    seen = {}
+
+    def fake_run(cmd, input=None, capture_output=True, check=True):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, np.zeros(160, np.float32).tobytes(), b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    audio, sr = M.decode("/x/common_voice_en_1.mp3")
+    assert seen["cmd"][0] == "ffmpeg" and sr == 16000 and len(audio) == 160
+    M.decode(b"ID3\x04rest-of-an-mp3")
+    assert seen["cmd"][seen["cmd"].index("-i") + 1] == "pipe:0"
+
+
+def test_edacc_in_a_hash_is_not_edacc(tmp_path):
+    # A clip name that happens to contain the letters, as in a real Mexico-learners hash.
+    ok = M.row("audio/mexico_learners/95-2b65f645c8a5d70aedaccbc661f26f40.flac", "hello there", 2.0,
+               "mexico_learners:95", "mexico_learners", "spanish")
+    M.write_jsonl(tmp_path / "x.jsonl", [ok])
+    for path in ("audio/edacc_dev/x.flac", "audio/x/edacc-12.flac"):
+        with pytest.raises(M.LeakError):
+            M.assert_no_edacc([{**ok, "audio_filepath": path}])

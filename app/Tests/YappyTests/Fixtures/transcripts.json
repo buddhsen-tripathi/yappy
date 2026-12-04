@@ -1,5 +1,5 @@
 {
- "bundle": "exports/tier1_v1-coreml",
+ "bundle": "exports/yappy-0.1-beta-coreml",
  "decoding": {
   "wake_weight": 0,
   "command_weight": 3
@@ -32,11 +32,11 @@
     {
      "text": "you",
      "start": 1.44,
-     "end": 1.68
+     "end": 1.6
     },
     {
      "text": "tomorrow.",
-     "start": 1.68,
+     "start": 1.6,
      "end": 2.4
     },
     {
@@ -47,7 +47,7 @@
     {
      "text": "enter.",
      "start": 2.88,
-     "end": 3.2800000000000002
+     "end": 3.36
     }
    ],
    "pauses": [
@@ -82,7 +82,7 @@
     {
      "text": "search",
      "start": 0.56,
-     "end": 0.8
+     "end": 0.88
     },
     {
      "text": "the",
@@ -145,7 +145,7 @@
     {
      "text": "form",
      "start": 0.72,
-     "end": 0.96
+     "end": 0.88
     },
     {
      "text": "you",
@@ -165,7 +165,7 @@
     {
      "text": "enter.",
      "start": 1.76,
-     "end": 2.16
+     "end": 2.24
     }
    ],
    "pauses": [
@@ -190,7 +190,7 @@
     {
      "text": "Yappy,",
      "start": 0.0,
-     "end": 0.48
+     "end": 0.56
     },
     {
      "text": "what",
@@ -200,31 +200,31 @@
     {
      "text": "did",
      "start": 0.72,
-     "end": 0.88
+     "end": 0.96
     },
     {
      "text": "Maria",
-     "start": 0.88,
+     "start": 0.96,
      "end": 1.44
     },
     {
      "text": "say",
      "start": 1.44,
-     "end": 1.68
+     "end": 1.6
     },
     {
      "text": "about",
-     "start": 1.68,
+     "start": 1.6,
      "end": 1.84
     },
     {
      "text": "the",
      "start": 1.84,
-     "end": 2.08
+     "end": 2.0
     },
     {
      "text": "deadline?",
-     "start": 2.08,
+     "start": 2.0,
      "end": 2.88
     }
    ],

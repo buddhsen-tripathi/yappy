@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
-"""Give unpunctuated / oddly cased training + dev transcripts the base model's formatting (GPU box).
+"""Pipeline stage: give unpunctuated / oddly cased training + dev transcripts the base model's formatting (GPU).
 
-    python train/repunctuate.py --root data/tier1            # default manifests below
-    python train/repunctuate.py --root data/tier1 --manifests voxpopuli_train.jsonl
+    python -m yappy.trainset.repunct --root data/trainset            # default manifests below
+    python -m yappy.trainset.repunct --root data/trainset --manifests voxpopuli_train.jsonl
 
-Rewrites ``text`` in place via ``yappy.tier1.punct.project`` (human words, model casing and
+Rewrites ``text`` in place via ``yappy.trainset.punct.project`` (human words, model casing and
 punctuation) and keeps the original in ``text_orig``, so re-running starts from the original.
 Never touch eval_* or *_eval.jsonl: yappy-bench normalizes case and punctuation itself.
 Run before ``commands-splice`` (spliced texts copy the source text) and ``mix``.
@@ -18,9 +17,8 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from yappy.tier1 import manifest as M  # noqa: E402
-from yappy.tier1.punct import project  # noqa: E402
+from yappy.trainset import manifest as M
+from yappy.trainset.punct import project
 
 DEFAULT = ("voxpopuli_train.jsonl", "voxpopuli_dev.jsonl", "l2arctic_train.jsonl",
            "afrispeech_train.jsonl", "afrispeech_dev.jsonl",
@@ -30,7 +28,7 @@ BASE = "nvidia/parakeet-tdt-0.6b-v3"
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", type=Path, default=Path("data/tier1"))
+    ap.add_argument("--root", type=Path, default=Path("data/trainset"))
     ap.add_argument("--manifests", nargs="+", default=list(DEFAULT))
     ap.add_argument("--model", default=BASE)
     ap.add_argument("--batch-size", type=int, default=128)
@@ -38,6 +36,11 @@ def main() -> None:
     for m in a.manifests:
         if m.startswith("eval_") or m.endswith("_eval.jsonl"):
             raise SystemExit(f"refusing to rewrite eval manifest {m}")
+
+    try:  # Colab: its Google Cloud packages need protobuf >= 6, the NeMo stack installs 5.x. NeMo's data
+        import google.rpc.error_details_pb2  # noqa: F401  loader imports smart_open, which then crashes
+    except Exception:  # on its GCS transport; hiding that module makes smart_open skip it (an ImportError).
+        sys.modules["smart_open.gcs"] = None
 
     import torch
     import nemo.collections.asr as nemo_asr

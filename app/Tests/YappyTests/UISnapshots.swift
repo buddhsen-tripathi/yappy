@@ -1,0 +1,133 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import Yappy
+
+/// Renders every screen to PNG, light and dark, with realistic sample data, for design review.
+/// Off by default:  YAPPY_SNAPSHOTS=/tmp/yappy-shots swift test --package-path app --filter UISnapshots
+@MainActor
+@Suite("UI snapshots", .serialized, .enabled(if: ProcessInfo.processInfo.environment["YAPPY_SNAPSHOTS"] != nil))
+struct UISnapshots {
+    let out = URL(filePath: ProcessInfo.processInfo.environment["YAPPY_SNAPSHOTS"] ?? "")
+    let tmp = FileManager.default.temporaryDirectory.appending(path: "yappy-snap-\(UUID().uuidString)")
+
+    @MainActor struct World {
+        let state: AppState
+        let store: PreferencesStore
+        let stats: StatsStore
+        let navigation: Navigation
+        let history: HistoryController
+    }
+
+    func world() -> World {
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let store = PreferencesStore(url: tmp.appending(path: "prefs.json"))
+        store.prefs.hasOnboarded = true
+        store.prefs.vocabulary = [.init(text: "Olumide"), .init(text: "Kubernetes"), .init(text: "Ngozi"),
+                                  .init(text: "Grok Bot", isLearned: true), .init(text: "Warsaw office", isLearned: true)]
+        store.prefs.commands = [
+            CustomCommand(phrase: "my email", action: .text("hello@example.com")),
+            CustomCommand(phrase: "ship it", action: .shortcut(KeyCombo(keyCode: 36, modifiers: 1 << 20, display: "⌘↩"))),
+            CustomCommand(phrase: "open calendar", action: .open("/System/Applications/Calendar.app")),
+        ]
+        let stats = StatsStore(url: tmp.appending(path: "stats.json"))
+        let apps = [("Slack", "com.tinyspeck.slackmacgap"), ("Notes", "com.apple.Notes"), ("Mail", "com.apple.mail"),
+                    ("Cursor", "com.todesktop.230313mzl4w4u92")]
+        for day in 0..<21 {
+            for i in 0..<(3 + (day * 7) % 9) {
+                let (app, bundle) = apps[(day + i) % apps.count]
+                stats.add(DictationRecord(at: Date().addingTimeInterval(-Double(day) * 86_400 - Double(i) * 900),
+                                          words: 8 + (day * 13 + i * 7) % 40, audioSeconds: 4 + Double(i % 6),
+                                          commitMs: 38 + (i * 11) % 30, app: app, bundleID: bundle, isCommand: i % 5 == 4))
+            }
+        }
+        let state = AppState()
+        state.model = .ready(name: "yappy-0.1-beta-coreml", loadSeconds: 1.4)
+        state.memoryMB = 412
+        let samples: [(String, Bool, String)] = [
+            ("Thanks so much, see you tomorrow at the Lagos office.", false, "Slack"),
+            ("Press enter", true, "Slack"),
+            ("Can we move the Kubernetes review to Thursday? Olumide is out on Monday.", false, "Mail"),
+            ("Yappy, search the contract from Warsaw", true, "Notes"),
+            ("I agree with the proposal, let's ship it this week.", false, "Cursor"),
+        ]
+        for (text, isCommand, app) in samples.reversed() {
+            var d = AppState.Dictation(text: text, isCommand: isCommand, commitMs: 41, app: app)
+            d.typed = isCommand ? "" : text
+            d.words = isCommand ? 0 : text.split(separator: " ").count
+            state.record(d)
+        }
+        let clips = ClipStore(directory: tmp.appending(path: "clips"))
+        let learner = EditLearner(store: store, clips: clips, logURL: tmp.appending(path: "corrections.jsonl"))
+        let history = HistoryController(state: state, clips: clips, learner: learner)
+        return World(state: state, store: store, stats: stats, navigation: Navigation(), history: history)
+    }
+
+    func shoot<V: View>(_ name: String, size: NSSize, _ view: (World) -> V, setup: (World) -> Void = { _ in }) throws {
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let w = world()
+            setup(w)
+            let root = view(w)
+                .environment(w.state).environment(w.store).environment(w.stats).environment(w.navigation)
+                .environment(w.history)
+                .frame(width: size.width, height: size.height)
+            let host = NSHostingView(rootView: root)
+            host.frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))  // let SwiftUI settle and animations finish
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try #require(rep.representation(using: .png, properties: [:])).write(to: out.appending(path: "\(name)-\(mode).png"))
+            window.close()
+        }
+    }
+
+    @Test func onboarding() throws {
+        for step in OnboardingView.Step.allCases {
+            try shoot("onboarding-\(step.rawValue)-\(step)", size: NSSize(width: 580, height: 560)) { _ in OnboardingView(step: step) }
+        }
+    }
+
+    @Test func mainWindowPages() throws {
+        for page in MainPage.allCases {
+            try shoot("main-\(page.rawValue)", size: NSSize(width: 1080, height: 720), { _ in MainWindow() },
+                      setup: { $0.navigation.page = page })
+        }
+        for section in SettingsSection.allCases {
+            try shoot("settings-\(section.rawValue)", size: NSSize(width: 1080, height: 720), { _ in MainWindow() },
+                      setup: { $0.navigation.openSettings(section) })
+        }
+    }
+
+    @Test func menuBarPopover() throws {
+        try shoot("popover", size: NSSize(width: Theme.Size.popoverWidth, height: 560)) { w in
+            MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
+        }
+    }
+
+    @Test func pill() throws {
+        let phases: [(String, AppState.Phase)] = [("listening", .listening), ("transcribing", .transcribing),
+                                                  ("badge", .acting(ActionBadge(symbol: "return", label: "Enter"))),
+                                                  ("error", .error("Microphone access needed"))]
+        for (name, phase) in phases {
+            try shoot("pill-\(name)", size: NSSize(width: 360, height: 72), { w in PillView(state: w.state, store: w.store) },
+                      setup: { w in
+                          if phase != .listening { _ = w.state.transition(to: .listening) }
+                          _ = w.state.transition(to: phase)
+                      })
+        }
+    }
+
+    @Test func answerCard() throws {
+        try shoot("answer", size: NSSize(width: 480, height: 360), { w in AnswerHUDView(state: w.state, onClose: {}) },
+                  setup: { w in
+                      _ = w.state.transition(to: .listening)
+                      _ = w.state.transition(to: .answering(AnswerCard(intent: .ask, query: "what did Maria say about the deadline",
+                                                                       context: FocusContext.empty)))
+                  })
+    }
+}

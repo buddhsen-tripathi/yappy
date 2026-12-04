@@ -10,11 +10,12 @@ lhotse==1.33.0
 # numpy 2.4+ removed np.row_stack, which numba-cuda still registers. numba-cuda itself is installed by
 # setup_gpu.sh because its extra depends on the box's CUDA major (cu12 / cu13).
 numpy<2.4
-# data prep (yappy.tier1)
+# data prep (yappy.trainset)
 soundfile>=0.12
 soxr>=0.5
 pyarrow>=15
 huggingface_hub>=0.30
+hf_transfer  # faster Hugging Face downloads (HF_HUB_ENABLE_HF_TRANSFER=1)
 # export_mlx.py
 safetensors
 pyyaml

@@ -14,14 +14,7 @@ struct Word: Equatable, Sendable {
 
 struct Transcript: Equatable, Sendable {
     let text: String
-    /// Empty when the backend has no timings.
     let words: [Word]
 
     static let empty = Transcript(text: "", words: [])
-}
-
-/// A speech-to-text backend.
-protocol SpeechEngine: Sendable {
-    var name: String { get }
-    func transcribe(_ audio: [Float]) async throws -> Transcript
 }

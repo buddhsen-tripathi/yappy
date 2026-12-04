@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Tier-1 fine-tune of nvidia/parakeet-tdt-0.6b-v3 on the Yappy accent + command mix.
+"""Fine-tune nvidia/parakeet-tdt-0.6b-v3 on the Yappy accent + command mix (train/phase2.sh runs it).
 
-Runs on an NVIDIA GPU box (Colab A100 for the smoke run, then the B300 for the full run).
-NOT on the Mac.
+Runs on an NVIDIA GPU box (an A100 or a B300), NOT on the Mac.
 
-    # 1. smoke (Colab A100, ~10 min): 2k clips, 60 steps, validates before and after, exports the best .nemo
-    python train/finetune_parakeet.py --data data/tier1 --smoke
+    # 1. smoke (~10 min): 2k clips, 60 steps, validates before and after, exports the best .nemo
+    python train/finetune_parakeet.py --data data/trainset --smoke
 
-    # 2. the yappy-0.1-beta release run (B300; data built with `yappy.tier1 mix --commercial-only`)
-    python train/finetune_parakeet.py --data data/tier1 --preset yappy-0.1-beta --epochs 3
+    # 2. the yappy-0.1-beta release run (B300; data built with `yappy.trainset mix --commercial-only`)
+    python train/finetune_parakeet.py --data data/trainset --preset yappy-0.1-beta --epochs 3
 
     # any other full run: a hardware preset, defaults below
-    python train/finetune_parakeet.py --data data/tier1 --preset b300 --epochs 3 --run my_run
+    python train/finetune_parakeet.py --data data/trainset --preset b300 --epochs 3 --run my_run
 
 What it does
   * starts from the released checkpoint (native TDT loss: the model's own RNNT/TDT loss and decoder)
@@ -32,7 +31,7 @@ What it does
     the last step), re-validates it and exports that as <run>_best.nemo + best.json
 
 Outputs: <out>/<run>/.../checkpoints/*.ckpt, <run>_best.nemo, best.json (best + baseline WER per group)
-and val_history.json (per-group WER at every validation). Convert the .nemo with
+and val_history.json (per-group WER at every validation, rewritten as the run goes). Convert the .nemo with
 train/export_mlx.py and train/export_coreml.sh, then re-run yappy-bench on the Mac.
 """
 
@@ -65,7 +64,7 @@ DEFAULTS = {"lr": 5e-5, "soup": [5], "run": "yappy-0.1-beta"}
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data", type=Path, required=True, help="folder with train.jsonl and dev.jsonl (yappy.tier1 mix)")
+    ap.add_argument("--data", type=Path, required=True, help="folder with train.jsonl and dev.jsonl (yappy.trainset mix)")
     ap.add_argument("--init", default=BASE, help="HF model name or a local .nemo to start from")
     ap.add_argument("--out", type=Path, default=Path("runs"))
     ap.add_argument("--run", default=None, help="run / export name (default: yappy-0.1-beta)")
@@ -125,12 +124,14 @@ def write_subset(src: Path, dst: Path, n: int, seed: int) -> Path:
 
 
 def check_manifests(*paths: Path) -> None:
+    from yappy.trainset.manifest import assert_no_edacc  # the same EdAcc rule the manifest writers apply
+
     for p in paths:
         rows = read_manifest(p)
+        assert_no_edacc(rows)
         for r in rows[:200]:
             for k in ("audio_filepath", "text", "duration"):
                 assert k in r, f"{p}: row without {k}"
-            assert "edacc" not in r["audio_filepath"].lower(), f"{p}: EdAcc is eval-only"
             ap = Path(r["audio_filepath"])
             ap = ap if ap.is_absolute() else p.parent / ap
             assert ap.exists(), f"{p}: missing audio {ap}"
@@ -267,7 +268,7 @@ def main() -> None:
         },
         "resume_if_exists": not a.smoke, "resume_ignore_no_checkpoint": True,
     }))
-    per_group = PerGroupWER()
+    per_group = PerGroupWER(Path(log_dir) / "val_history.json")
     trainer.callbacks += [FreezeBatchNorm(), per_group]
 
     print("baseline validation (before any update):", flush=True)
@@ -441,10 +442,13 @@ try:
 
         Runs in on_validation_end, after NeMo has logged every dataloader's metrics
         (``dev_<group>_val_wer``); it only reads and reports, so checkpoint selection stays on val_wer.
+        With ``path``, the history is rewritten after every validation, so ``train/curves.py`` can read
+        the curves while the run is still going.
         """
 
-        def __init__(self):
+        def __init__(self, path: Path | None = None):
             self.history: list[dict] = []
+            self.path = path
 
         def on_validation_end(self, trainer, pl_module):
             if trainer.sanity_checking:
@@ -456,6 +460,10 @@ try:
                     trainer.logger.log_metrics({"val_wer_accented_macro": row["accented_macro"]},
                                                step=trainer.global_step)
                 print(format_groups({f"step {row['step']}": row}), flush=True)
+                if self.path is not None:
+                    tmp = self.path.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(self.history, indent=1))
+                    tmp.replace(self.path)
 except ImportError:  # lets --help work without NeMo installed
     FreezeBatchNorm = PerGroupWER = None  # type: ignore[assignment,misc]
 

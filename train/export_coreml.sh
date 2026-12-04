@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as d:
 EOF
 )
 # 6. Decoding profile. A fine-tuned model knows "Yappy" without the +15 wake boost, which then only adds
-# phantom "yappy" (tier1_v1: 139/1038 EdAcc clips); default to wake +0, commands +3.
+# phantom "yappy" (see yappy/boosting.py); default to wake +0, commands +3.
 # Override: YAPPY_WAKE_WEIGHT=15 train/export_coreml.sh ...
 printf '{"wake_weight": %s, "command_weight": %s}\n' "${YAPPY_WAKE_WEIGHT:-0}" "${YAPPY_COMMAND_WEIGHT:-3}" \
   > "$OUT/decoding.json"

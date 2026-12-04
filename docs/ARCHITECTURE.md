@@ -27,26 +27,26 @@ plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.m
 
 ## 2. Base models
 
-**Speech to text: locked to `parakeet-tdt-0.6b-v3`** (bakeoff_v1 → v2, results in `results/`)
+**Speech to text: `parakeet-tdt-0.6b-v3`, fine-tuned as `yappy-0.1-beta`.** The app ships the fine-tune
+(`docs/MODEL_CARD.md`), exported to CoreML with 4-bit palettes on the encoder's middle feed-forward layers
+and int8 elsewhere. The base model was chosen in the bake-offs below (bakeoff_v1 → v2, `results/`),
+which compared encodings of the base checkpoint:
 
 | EdAcc, held-out speakers | accented avg WER | model memory (est.) | ~15 s p99 |
 |---|---|---|---|
 | Parakeet v3, MLX bf16 (reference) | 12.7% | 2609 MB | 1930 ms |
-| **Parakeet v3, CoreML int8 encoder (ships)** | **13.0%** | **698 MB** | **132 ms** |
-| Parakeet v3, CoreML 6-bit encoder (fallback) | 13.7% | 575 MB | 159 ms |
+| Parakeet v3, CoreML int8 encoder | 13.0% | 698 MB | 132 ms |
+| Parakeet v3, CoreML 6-bit encoder | 13.7% | 575 MB | 159 ms |
 | Parakeet v3, CoreML int4 encoder | 22.7% | 375 MB | 138 ms |
 | whisper-base / Moonshine medium / small | 25.3% / 25.7% / 27.9% | — | — |
 
-- **Ship:** FluidAudio's CoreML export of Parakeet TDT v3, with the int8 encoder (`Encoder_v2`) on the
-  Neural Engine and the preprocessor, LSTM decoder and joint on the CPU. TDT greedy decoding, ported to
-  Swift for the app.
-- **Own export:** `train/export_coreml.sh` (pinned mobius converter, int8 encoder) reproduces the
-  shipping build from a `.nemo`. On the base checkpoint it scores 13.1% WER, with 671 of 750 transcripts
-  identical to FluidAudio's build. It is ~15% slower (~15 s p99 149 ms) and 38 MB larger
-  (`results/export_check_base`).
-- **Fallback:** the 6-bit encoder, if the full app breaks the 700 MB dictation budget. It costs +0.7 pt
-  WER.
-- **Rejected:** int4 (accuracy collapses).
+- **Runtime:** the encoder (`Encoder_v2`) runs on the Neural Engine; the preprocessor, LSTM decoder and
+  joint run on the CPU. TDT greedy decoding, ported to Swift for the app.
+- **Export:** `train/export_coreml.sh` (pinned mobius converter, int8 encoder) builds the bundle from a
+  `.nemo`; on the base checkpoint it matches FluidAudio's build within 0.1 pt WER
+  (`results/export_check_base`). `train/compact_encoder.py` then adds the 4-bit palettes
+  (`results/compact_v1`: 603 → 447 MB on disk, 722 → 406 MB memory, +0.2 pt EdAcc WER).
+- **Rejected:** uniform int4 on every layer (accuracy collapses).
 - **Measurement notes.**
   - "Model memory" counts the memory the Neural Engine wires for its weights, which is not charged to the
     process.
@@ -56,20 +56,21 @@ plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.m
 - **Decoding** (`yappy/boosting.py`), always on in the app:
   - **English-only guard.** The model is multilingual and sometimes switches language on heavy accents;
     non-ASCII output is penalized.
-  - **Phrase boosting.** Applies inside the joint's top-64 candidates only: "Yappy" +15, command phrases
-    +3.
+  - **Phrase boosting.** Applies inside the joint's top-64 candidates only: command phrases +3, and "Yappy"
+    +15 for the base model. A fine-tuned bundle's `decoding.json` sets the wake boost to 0: it knows
+    "Yappy" on its own, and the boost then only adds phantom "yappy" insertions.
   - **The wake word is anchored.** "Yappy" is boosted only as the first word of an utterance (bakeoff_v3).
     Unanchored, it cost +1.0 pt WER and put a phantom "yappy" into 6 of 1038 dictation clips.
-  - **Effect** (CoreML int8, bakeoff_v3).
+  - **Effect on the base model** (CoreML int8, bakeoff_v3).
     - "Yappy …" commands on the synthetic set: 42.9% → 59.7%.
     - False triggers: 0%.
     - Dictation WER: 13.0% → 13.1%, with 0 phantom "yappy".
   - **What's left is acoustic.** The remaining "Yappy …" failures are garbled command words on
-    non-native TTS voices (e.g. "translate se penis"). Tier-1 training targets those.
+    non-native TTS voices (e.g. "translate se penis"). The fine-tune targets those.
   - **MLX.** Phrase boosting is not available on MLX: parakeet-mlx's beam decoder boosts the whole
     vocabulary and floods the output with "yappy".
 - **Retired:**
-  - Moonshine streaming: 2× worse accented WER. Its runner stays in `asr.py` only to reproduce v1.
+  - Moonshine streaming: 2× worse accented WER (results/bakeoff_v1).
   - whisper-base: legacy baseline.
   - Whisper `*.en`: 30 s padding, native-accent bias.
   - large-v3-turbo: banned on this machine.
@@ -105,8 +106,7 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
   - `HistoryController` handles copy, replay, fix and delete on history rows.
 - **`Engine/`**
   - `ModelBundle` finds the bundle: Settings, `YAPPY_MODEL_PATH`, inside the app, Application Support,
-    then `exports/`. In each place it tries `yappy-0.1-beta-coreml` first, then the earlier
-    `tier1_v1-coreml`.
+    then `exports/`, each under the name `yappy-0.1-beta-coreml`.
   - `ParakeetCoreML` and `PhraseBooster` are Swift ports of the lab's decoder and booster. They are
     checked against Python fixtures (`tools/swift_fixtures.py`).
   - `CommandRouter` and `Phonetics` mirror `src/yappy/commands.py`.
@@ -142,17 +142,23 @@ speech as references.
 
 - **Licences decide what trains a release.**
   - `sources.LICENSES` records the licence of every source.
-  - `python -m yappy.tier1 mix --commercial-only` keeps only CC0 1.0 / CC BY 4.0 speech and Apache-2.0
-    synthetic speech, in train, dev and eval alike. It refuses AfriSpeech-200, L2-ARCTIC, the Speech
-    Accent Archive and the macOS-TTS command clips, and keeps the Kokoro-82M command clips.
+  - `python -m yappy.trainset mix --commercial-only` keeps only CC0 1.0 / CC BY 3.0 / CC BY 4.0 /
+    CC BY-SA 4.0 speech and Apache-2.0 synthetic speech, in train, dev and eval alike. It refuses
+    AfriSpeech-200, L2-ARCTIC, the Speech Accent Archive and the macOS-TTS command clips, and keeps the
+    Kokoro-82M command clips. ShareAlike data makes the weights CC BY-SA 4.0.
   - Each source's licence and refused row count go into `mix_report.json`.
-- **Training mix for `yappy-0.1-beta`** (`yappy.tier1`, runbook in `train/README.md`):
-  - Accent-filtered Common Voice (CC0) and VoxPopuli `en_accented` (CC0) for the accent groups.
-  - AMI Meetings, `ihm` close-talk headsets (CC BY 4.0), as a conversational group (40 h by default).
+- **The pipeline** (runbook in `train/README.md`): curate on Colab (`yappy.trainset.curate`, staging
+  and the curated set in a Cloudflare R2 bucket), train on a GPU box (`train/phase2.sh`), export and
+  benchmark on the Mac.
+- **Training mix for `yappy-0.1-beta`** (246 h; sources and hours in `docs/MODEL_CARD.md`):
+  - Accented English from `yappy.trainset.extras` (NPTEL, Earnings-22, Svarah, Nigerian English,
+    speechocean762, Myanmar English, Mexico learners) and VoxPopuli `en_accented` (CC0). Common Voice
+    (CC0) is supported but was not fetched for this release.
+  - AMI Meetings, `ihm` close-talk headsets (CC BY 4.0), capped at 15 h (the base model has seen it).
     Fillers are removed from the targets.
   - Casing and punctuation are projected from the base model onto raw transcripts
-    (`train/repunctuate.py`).
-  - 18% clean punctuated replay: LibriSpeech-PC (CC BY 4.0), plus Common Voice US/UK.
+    (`python -m yappy.trainset.repunct`).
+  - 18% clean punctuated replay: LibriSpeech-PC (CC BY 4.0).
 - **Splits:**
   - Speaker-disjoint, with no shared 4+ word sentences; the mix builder enforces both.
   - Dev sets: `dev.jsonl` (picks the best checkpoint) plus `dev_<group>.jsonl` for each group,
@@ -177,7 +183,7 @@ speech as references.
     the Command Suite, bundle size, memory and latency, written to `results/<run>/public_report.md`.
   - Always one model per subprocess.
 
-Earlier lab fine-tunes (`tier1_v1`, `results/tier1_v1`) also used AfriSpeech-200, L2-ARCTIC and TTS
+Earlier lab fine-tunes (`results/tier1_v1`) also used AfriSpeech-200, L2-ARCTIC and macOS-voice
 command clips. They stay lab-only and are not released.
 
 Metrics:

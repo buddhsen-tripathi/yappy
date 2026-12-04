@@ -25,6 +25,13 @@ final class DictationController {
     private var bundle: ModelBundle?
     private var focus = FocusContext.empty
     private var dismissTask: Task<Void, Never>?
+    /// Decodes finished phrases while the user is still talking; its value is what's done so far.
+    private var streamTask: Task<ParakeetCoreML.Progress?, Never>?
+    static let streamInterval: Duration = .milliseconds(300)
+    /// After this long without a transcription the model has gone cold (the first dictation after a
+    /// break took ~700 ms, the next ~100 ms): warm it up as the key goes down.
+    static let coldAfter: Duration = .seconds(20)
+    private var lastTranscription: ContinuousClock.Instant?
     private var levelTask: Task<Void, Never>?
     private var askedForAccessibility = false
     /// Toggle mode: this press ends hands-free listening when the key comes back up.
@@ -43,6 +50,13 @@ final class DictationController {
         hotkeys.onRelease = { [weak self] wasTap in self?.hotkeyReleased(wasTap: wasTap) }
         hotkeys.onCancel = { [weak self] in self?.hotkeyCancelled() }
         hotkeys.onEscape = { [weak self] in self?.escapePressed() }
+        // The microphone changed mid-dictation and couldn't be restarted: type what was heard so far
+        // rather than drop it. (A change it recovers from just carries on.)
+        capture.onInterrupted = { [weak self] _ in
+            guard let self, self.state.phase == .listening else { return }
+            self.stopOnRelease = false
+            self.commit()
+        }
     }
 
     func start() {
@@ -176,6 +190,22 @@ final class DictationController {
         if state.isHandsFree { cancel() }
     }
 
+    /// A click on the pill does what a tap of the key does: start hands-free listening, or finish
+    /// it; a badge or an error is dismissed. The pill never takes focus, so the text still lands in
+    /// the app the user was in.
+    func pillClicked() {
+        switch state.phase {
+        case .idle:
+            begin()
+            if state.phase == .listening { state.isHandsFree = true }
+        case .listening: commit()
+        case .acting, .error:
+            dismissTask?.cancel()
+            state.transition(to: .idle)
+        case .transcribing, .answering: break
+        }
+    }
+
     // MARK: Push-to-talk
 
     private func begin() {
@@ -195,6 +225,12 @@ final class DictationController {
         do {
             try capture.start()
             state.transition(to: .listening)
+            if let engine {
+                if lastTranscription.map({ ContinuousClock.now - $0 > Self.coldAfter }) ?? true {
+                    Task { try? await engine.warmUp() }  // runs while the user talks, before any streaming
+                }
+                startStreaming(engine)
+            }
             if store.prefs.playSounds { Chime.playStart() }
             if store.prefs.muteWhileDictating {
                 muteTask = Task { [weak self] in
@@ -210,6 +246,8 @@ final class DictationController {
 
     private func cancel() {
         stopOnRelease = false
+        streamTask?.cancel()
+        streamTask = nil
         restoreOutput()
         capture.stop()
         if state.phase.isBusy { state.transition(to: .idle) }
@@ -219,19 +257,64 @@ final class DictationController {
         guard state.phase == .listening, let engine else { return cancel() }
         restoreOutput()
         if store.prefs.playSounds { Chime.playStop() }
+        // Wait for the tail of the last word only if it's still being said.
+        let tail = capture.endedInSilence() ? Duration.zero : Self.releaseTail
+        let streamed = streamTask
+        streamTask = nil
         Task {
-            try? await Task.sleep(for: Self.releaseTail)
+            if tail > .zero { try? await Task.sleep(for: tail) }
             let audio = capture.stop()
             state.transition(to: .transcribing)
             let stopped = ContinuousClock.now
+            streamed?.cancel()
             do {
-                let transcript = try await engine.transcribe(audio)
+                // Phrases decoded while the user talked are done; only the rest is left.
+                var progress = await streamed?.value ?? nil
+                if progress == nil || audio.count >= AudioCapture.capacity || progress!.samples > audio.count {
+                    progress = await engine.begin()  // wrapped ring or nothing streamed: decode it all
+                }
+                let streamedUpTo = progress!.samples
+                let done = try await engine.feed(audio, to: progress!)
+                let transcript = engine.finish(done)
+                let decoded = ContinuousClock.now
+                self.lastTranscription = decoded
+                Log.dictation.info("""
+                    \(Double(audio.count) / 16_000, format: .fixed(precision: 1)) s heard, \
+                    \(Double(streamedUpTo) / 16_000, format: .fixed(precision: 1)) s decoded while talking, \
+                    tail wait \(tail / .milliseconds(1), format: .fixed(precision: 0)) ms, \
+                    decode after release \((decoded - stopped) / .milliseconds(1), format: .fixed(precision: 0)) ms
+                    """)
                 let parsed = router.route(transcript, audio: audio)
                 perform(parsed, committedIn: stopped, audio: audio)
             } catch {
                 show(error: error.localizedDescription)
             }
             state.memoryMB = MemoryProbe.footprintMB()
+        }
+    }
+
+    /// While listening: every `streamInterval`, if a pause has closed a phrase since the last cut,
+    /// decode up to the middle of that pause in the background. On release only the rest is left,
+    /// so the wait after the key comes up doesn't grow with the length of the dictation.
+    private func startStreaming(_ engine: ParakeetCoreML) {
+        streamTask?.cancel()
+        streamTask = Task { [weak self] in
+            var progress = await engine.begin()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.streamInterval)
+                guard !Task.isCancelled, let audio = self?.capture.snapshot() else { break }
+                let from = progress.samples
+                let cut = await Task.detached(priority: .userInitiated) {
+                    AudioCapture.phraseCut(audio, from: from, sampleRate: AudioSpec.sampleRate)
+                }.value
+                guard let cut, !Task.isCancelled else { continue }
+                do {
+                    progress = try await engine.feed(audio, upTo: cut, to: progress)
+                } catch {
+                    return nil  // decode everything at the end instead
+                }
+            }
+            return progress
         }
     }
 
@@ -408,6 +491,7 @@ final class DictationController {
     }
 
     private func show(error message: String) {
+        Log.dictation.error("error shown: \(message, privacy: .public)")
         restoreOutput()
         capture.stop()
         state.transition(to: .error(message))

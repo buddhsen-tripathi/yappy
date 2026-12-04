@@ -12,7 +12,7 @@ relative to the manifest. Later runs (and every model) read the manifest only.
   fleurs              FLEURS en_us test (HF parquet conversion)         CC BY 4.0
 
 The Yappy Command Suite (wake word, trailing commands, false triggers) is not materialized here:
-it is ``yappy.data.commands_synth``, rendered locally with macOS ``say`` voices.
+it is ``yappy.evalsets.commands_synth``, rendered locally with macOS ``say`` voices.
 
 A ``limit`` caps clips per set with a deterministic, speaker-balanced pick (round-robin over
 speakers, each speaker's clips in hash order), so a quick run is a stable subset of the full one.
@@ -27,7 +27,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from yappy.tier1 import manifest as M
+from yappy.trainset import manifest as M
 
 ROOT = Path("data/public")
 SALT = "yappy-public-bench"
@@ -56,7 +56,7 @@ SETS: dict[str, PublicSet] = {s.name: s for s in (
 )}
 COMMANDS = PublicSet("commands", "Commands", "Yappy Command Suite: wake word, trailing commands and plain "
                      "sentences that must stay text, synthetic macOS voices", "generated locally (not distributed)",
-                     "src/yappy/data/commands_synth.py")
+                     "src/yappy/evalsets/commands_synth.py")
 
 AMI_PARQUET = "datasets/edinburghcstr/ami/ihm/test-*.parquet"
 FLEURS_PARQUET = "datasets/google/fleurs@refs%2Fconvert%2Fparquet/en_us/test/*.parquet"
@@ -133,7 +133,7 @@ def _open(path: str):
 
 def _download_librispeech(subset: str, raw: Path) -> Path:
     """Fetch and unpack LibriSpeech ``subset`` into ``raw``; returns ``raw/LibriSpeech/<subset>``."""
-    from yappy.tier1 import sources
+    from yappy.trainset import sources
 
     out = raw / "LibriSpeech" / subset
     if out.exists():
@@ -255,7 +255,7 @@ def build_librispeech(name: str, root: Path = ROOT, limit: int | None = None) ->
 
 
 def build_edacc(root: Path = ROOT, limit: int | None = None) -> list[dict]:
-    from yappy.data import edacc
+    from yappy.evalsets import edacc
 
     per_group = max(1, limit // EDACC_GROUPS) if limit else 150
     out = []

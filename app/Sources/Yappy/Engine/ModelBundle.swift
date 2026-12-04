@@ -33,9 +33,8 @@ struct ModelBundle: Sendable {
         self.url = url
     }
 
-    /// Bundle folder names, newest first: the open release, then the earlier lab model (still loads
-    /// until a `yappy-0.1-beta` export exists).
-    static let names = ["yappy-0.1-beta-coreml", "tier1_v1-coreml"]
+    /// Bundle folder names, newest first.
+    static let names = ["yappy-0.1-beta-coreml"]
 
     /// Where to look for the model, in order (each location tries every name in `names`):
     /// 1. The folder chosen in Settings (`preferred`), then the `YAPPY_MODEL_PATH` environment variable

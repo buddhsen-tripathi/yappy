@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The card a "Yappy, …" command opens near the top of the screen. Milestone 1 shows what was understood
-/// and the context it would act on; Milestone 2 fills in the answer from a local LLM.
+/// The card a "Yappy, …" command opens near the top of the screen: what was understood and the context
+/// it would act on. Answers themselves are not generated yet.
 @MainActor
 final class AnswerHUDController {
     private let panel: NSPanel
@@ -132,7 +132,7 @@ private struct AnswerCardView: View {
     private var footer: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Image(systemName: "cpu")
-            Text("On-device answers arrive in Milestone 2")
+            Text("Answers aren't available yet")
         }
         .font(Theme.Typography.caption)
         .foregroundStyle(Theme.Palette.inkSecondary)

@@ -4,8 +4,7 @@
 #   app/run.sh --debug         debug build
 #   app/run.sh --no-launch     build the bundle only
 #   app/run.sh --package       self-contained build with the model inside, as build/Yappy-<version>.dmg
-#   YAPPY_MODEL_PATH=/path     use another CoreML bundle (default: <repo>/exports/yappy-0.1-beta-coreml,
-#                              else the earlier exports/tier1_v1-coreml)
+#   YAPPY_MODEL_PATH=/path     use another CoreML bundle (default: <repo>/exports/yappy-0.1-beta-coreml)
 #   YAPPY_SIGN_IDENTITY=…      codesign identity (default: first "Apple Development" identity, else ad-hoc)
 set -euo pipefail
 
@@ -24,7 +23,6 @@ for arg in "$@"; do
 done
 
 DEFAULT_MODEL="$REPO/exports/yappy-0.1-beta-coreml"
-[[ -d "$DEFAULT_MODEL" ]] || DEFAULT_MODEL="$REPO/exports/tier1_v1-coreml"
 MODEL="${YAPPY_MODEL_PATH:-$DEFAULT_MODEL}"
 if [[ ! -d "$MODEL" ]]; then
   [[ "$PACKAGE" == 1 ]] && { echo "error: no model bundle at $MODEL to package" >&2; exit 1; }
@@ -45,10 +43,8 @@ if [[ "$PACKAGE" == 1 ]]; then
   # Self-contained: the model ships inside the app, and no path from this Mac leaks into the plist.
   echo "› embedding the model"
   mkdir -p "$BUNDLE/Contents/Resources/Models"
-  # Shipped under a name ModelBundle.names knows: the release name unless it is the earlier lab model.
-  SHIPPED=yappy-0.1-beta-coreml
-  [[ "$(basename "$MODEL")" == tier1_v1-coreml ]] && SHIPPED=tier1_v1-coreml
-  ditto "$MODEL" "$BUNDLE/Contents/Resources/Models/$SHIPPED"
+  # Shipped under the name ModelBundle.names looks for, whatever the source folder is called.
+  ditto "$MODEL" "$BUNDLE/Contents/Resources/Models/yappy-0.1-beta-coreml"
 else
   plutil -replace YappyModelPath -string "$MODEL" "$BUNDLE/Contents/Info.plist"
 fi

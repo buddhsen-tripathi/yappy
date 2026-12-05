@@ -232,10 +232,14 @@ private struct StatusLine: View {
     }
 
     private var text: String {
+        if case .running(let done, let total)? = state.download {
+            return "Downloading the speech model · \(Int(Double(done) / Double(max(total, 1)) * 100))%"
+        }
         switch state.model {
-        case .loading(let what): what
-        case .ready: state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
-        case .failed: "Model unavailable"
+        case .loading(let what): return what
+        case .ready: return state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
+        case .missing: return "Speech model not downloaded"
+        case .failed: return "Model unavailable"
         }
     }
 
@@ -243,6 +247,7 @@ private struct StatusLine: View {
         switch state.model {
         case .loading: Theme.Palette.warning
         case .ready: Theme.Palette.success
+        case .missing: Theme.Palette.warning
         case .failed: Theme.Palette.live
         }
     }

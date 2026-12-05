@@ -3,7 +3,8 @@
 #   app/run.sh                 release build, sign, launch
 #   app/run.sh --debug         debug build
 #   app/run.sh --no-launch     build the bundle only
-#   app/run.sh --package       self-contained build with the model inside, as build/Yappy-<version>.dmg
+#   app/run.sh --package       the release, as build/Yappy-<version>.dmg: the app downloads its model on first run
+#   app/run.sh --package --with-model   an offline .dmg with the model inside the app
 #   YAPPY_MODEL_PATH=/path     use another CoreML bundle (default: <repo>/exports/yappy-0.1-beta-coreml)
 #   YAPPY_SIGN_IDENTITY=…      codesign identity (default: --package prefers "Developer ID Application",
 #                              otherwise the first "Apple Development" identity, else ad-hoc)
@@ -16,11 +17,13 @@ REPO="$(dirname "$APP_DIR")"
 CONFIG=release
 LAUNCH=1
 PACKAGE=0
+WITH_MODEL=0
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --no-launch) LAUNCH=0 ;;
     --package) PACKAGE=1; LAUNCH=0 ;;
+    --with-model) WITH_MODEL=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -28,7 +31,7 @@ done
 DEFAULT_MODEL="$REPO/exports/yappy-0.1-beta-coreml"
 MODEL="${YAPPY_MODEL_PATH:-$DEFAULT_MODEL}"
 if [[ ! -d "$MODEL" ]]; then
-  [[ "$PACKAGE" == 1 ]] && { echo "error: no model bundle at $MODEL to package" >&2; exit 1; }
+  [[ "$WITH_MODEL" == 1 ]] && { echo "error: no model bundle at $MODEL to package" >&2; exit 1; }
   echo "warning: no model bundle at $MODEL (export it, or set YAPPY_MODEL_PATH)" >&2
 fi
 
@@ -42,7 +45,9 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp "$BIN" "$BUNDLE/Contents/MacOS/Yappy"
 cp "$APP_DIR/Resources/Info.plist" "$BUNDLE/Contents/Info.plist"
-if [[ "$PACKAGE" == 1 ]]; then
+if [[ "$PACKAGE" == 1 && "$WITH_MODEL" == 0 ]]; then
+  echo "› no model inside: the app downloads it from models.heyyappy.com on first run"
+elif [[ "$PACKAGE" == 1 ]]; then
   # Self-contained: the model ships inside the app, and no path from this Mac leaks into the plist.
   echo "› embedding the model"
   mkdir -p "$BUNDLE/Contents/Resources/Models"

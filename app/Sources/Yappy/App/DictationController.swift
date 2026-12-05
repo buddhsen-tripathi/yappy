@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 
 /// Runs push-to-talk end to end: hotkey → microphone → speech engine → command router → the focused app,
 /// moving `AppState` through its phases on the way. Preference edits apply live.
@@ -65,6 +66,7 @@ final class DictationController {
         }
         apply(store.prefs)
         observePreferences()
+        state.requestModelDownload = { [weak self] in self?.downloadModel() }
         Task { await loadModel() }
     }
 
@@ -110,17 +112,48 @@ final class DictationController {
 
     // MARK: Model
 
+    private var downloadTask: Task<Void, Never>?
+
+    /// Downloads the pinned release from models.heyyappy.com (the only connection Yappy makes), then loads it.
+    func downloadModel() {
+        guard downloadTask == nil else { return }
+        let release = ModelRelease.current
+        state.download = .running(done: 0, total: release.bytes)
+        let shown = Mutex(ContinuousClock.now)
+        downloadTask = Task { [weak self] in
+            do {
+                _ = try await ModelDownload.run(release) { done in
+                    // At most ~10 updates a second reach the UI.
+                    let now = ContinuousClock.now
+                    let due = shown.withLock { last -> Bool in
+                        guard now - last > .milliseconds(100) || done == release.bytes else { return false }
+                        last = now
+                        return true
+                    }
+                    if due { Task { @MainActor in self?.state.download = .running(done: done, total: release.bytes) } }
+                }
+                Log.dictation.info("model downloaded")
+                self?.state.download = nil
+                self?.downloadTask = nil
+                await self?.loadModel()
+            } catch {
+                Log.dictation.error("model download failed: \(error.localizedDescription, privacy: .public)")
+                self?.state.download = .failed(error.localizedDescription)
+                self?.downloadTask = nil
+            }
+        }
+    }
+
     func loadModel() async {
         loadGeneration += 1
         let generation = loadGeneration
         engine = nil
         bundle = nil
         boostConfig = nil
-        state.model = .loading("Loading model")
+        state.model = .loading("Preparing the speech model")
         let started = ContinuousClock.now
         do {
             let bundle = try ModelBundle.locate(preferred: store.prefs.modelPath)
-            state.model = .loading("Loading \(bundle.name)")
             let config = Keyterms.Config(keyterms: store.prefs.keyterms(for: bundle.profile), englishOnly: store.prefs.englishOnly)
             // Load and warm up off the main actor: the first run compiles the encoder for the Neural Engine.
             let engine = try await Task.detached(priority: .userInitiated) {
@@ -138,6 +171,10 @@ final class DictationController {
             state.model = .ready(name: bundle.name, loadSeconds: seconds)
             Log.dictation.info("model \(bundle.name, privacy: .public) ready in \(seconds, format: .fixed(precision: 1)) s")
             await configureEngine()  // in case preferences changed while loading
+        } catch ModelBundleError.notFound {
+            guard generation == loadGeneration else { return }
+            state.model = .missing
+            Log.dictation.info("no model on this Mac yet")
         } catch {
             guard generation == loadGeneration else { return }
             state.model = .failed(error.localizedDescription)
@@ -214,7 +251,11 @@ final class DictationController {
     private func begin() {
         guard !state.phase.isBusy else { return }
         guard state.isModelReady else {
-            if case .loading = state.model { show(error: "Model still loading") } else { show(error: "Model not ready") }
+            switch state.model {
+            case .loading: show(error: "Model still loading")
+            case .missing: show(error: state.download == nil ? "Download the speech model first" : "Model still downloading")
+            default: show(error: "Model not ready")
+            }
             return
         }
         guard Permission.microphone.isGranted else {

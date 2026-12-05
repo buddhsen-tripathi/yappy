@@ -195,6 +195,7 @@ struct BrandTests {
     }
 }
 
+@MainActor
 @Suite("Home wording")
 struct HomeWordingTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)

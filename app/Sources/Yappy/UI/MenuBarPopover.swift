@@ -183,6 +183,7 @@ private struct StatusDot: View {
         case (.transcribing, _): ("Transcribing", Theme.Palette.coral)
         case (.error, _): ("Error", Theme.Palette.warning)
         case (_, .loading): ("Loading", Theme.Palette.warning)
+        case (_, .missing): ("No model", Theme.Palette.warning)
         case (_, .failed): ("No model", Theme.Palette.warning)
         default: ("Ready", Theme.Palette.success)
         }

@@ -186,6 +186,7 @@ struct ModelStatusLine: View {
         switch model {
         case .loading(let what): what
         case .ready(let name, let seconds): "\(name) · ready in \(seconds.formatted(.number.precision(.fractionLength(1)))) s"
+        case .missing: "Not downloaded yet"
         case .failed(let why): why
         }
     }
@@ -194,6 +195,7 @@ struct ModelStatusLine: View {
         switch model {
         case .loading: Theme.Palette.warning
         case .ready: Theme.Palette.success
+        case .missing: Theme.Palette.warning
         case .failed: Theme.Palette.live
         }
     }

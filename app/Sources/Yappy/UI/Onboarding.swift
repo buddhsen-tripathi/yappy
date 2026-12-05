@@ -7,7 +7,7 @@ import SwiftUI
 /// serif title and one sentence. No images: everything is drawn, so it stays light and sharp.
 struct OnboardingView: View {
     enum Step: Int, CaseIterable {
-        case welcome, microphone, accessibility, hotkey, tryIt
+        case welcome, model, microphone, accessibility, hotkey, tryIt
     }
 
     @Environment(AppState.self) private var state
@@ -51,6 +51,13 @@ struct OnboardingView: View {
                        message: "Hold a key in any app, say what you mean, let go. Private, on this Mac, and tuned for accented English.") {
                 DemoStage()
             } controls: { EmptyView() }
+        case .model:
+            StepLayout(title: state.isModelReady ? "The model is here" : "Get the speech model",
+                       message: "It runs on this Mac's Neural Engine, so nothing you say is sent anywhere. Downloads keep going while you finish setting up.") {
+                MarkStage(done: state.isModelReady)
+            } controls: {
+                ModelSetup()
+            }
         case .microphone:
             StepLayout(title: "Let Yappy hear you",
                        message: "It listens only while you hold your key. Audio never leaves this Mac.") {
@@ -138,6 +145,7 @@ struct OnboardingView: View {
         switch step {
         case .microphone: granted[.microphone] ?? false
         case .accessibility: granted[.accessibility] ?? false
+        case .model: state.model != .missing || state.download != nil
         default: true
         }
     }

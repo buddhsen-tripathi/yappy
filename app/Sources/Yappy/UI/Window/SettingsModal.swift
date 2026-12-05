@@ -250,6 +250,9 @@ private struct LocalContextSettings: View {
                 SettingsRow("Model bundle", subtitle: state.modelPath.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Not loaded") {
                     ModelStatusLine(model: state.model).fixedSize()
                 }
+                if state.model == .missing || state.download != nil {
+                    HStack { Spacer(); ModelSetup(); Spacer() }.padding(.vertical, Theme.Spacing.s)
+                }
                 SettingsRow("Memory", subtitle: "Yappy's own memory. Weights on the Neural Engine are not counted.") {
                     Text(state.memoryMB > 0 ? "\(state.memoryMB) MB" : "–").font(Theme.Typography.metric)
                 }
@@ -316,7 +319,7 @@ private struct PrivacySettings: View {
                     .foregroundStyle(Theme.Palette.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Everything stays on this Mac").font(Theme.Typography.heading)
-                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere.")
+                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere. Its only connection is downloading the speech model from heyyappy.com, once, when you ask.")
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)

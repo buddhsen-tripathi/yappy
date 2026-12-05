@@ -43,8 +43,9 @@ Requirements: macOS 15 or later, Apple Silicon, and 450–600 MB of disk for the
 hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (446 MB)
 mkdir -p exports && mv models/coreml/yappy-0.1-beta-coreml exports/
 app/run.sh                    # build, sign and launch (looks for exports/yappy-0.1-beta-coreml)
-app/run.sh --package          # a self-contained .dmg with the model inside (signed with Developer ID and
-                              # notarized when that identity and YAPPY_NOTARY_PROFILE are set)
+app/run.sh --package          # the release .dmg (~5 MB; the app downloads the model on first run). Signed
+                              # with Developer ID and notarized when that identity and YAPPY_NOTARY_PROFILE are set
+app/run.sh --package --with-model   # an offline .dmg with the model inside
 swift test --package-path app
 ```
 
@@ -54,7 +55,9 @@ under the name `yappy-0.1-beta-coreml`.
 
 ### Privacy
 
-- No network calls, analytics or accounts. The model, your vocabulary, history, optional audio
+- No analytics or accounts. The only connection Yappy makes is downloading its speech model once,
+  from models.heyyappy.com, when you ask; every file is checked against a SHA-256 pinned in the app
+  (`ModelRelease+Current.swift`). After that it works offline. The model, your vocabulary, history, optional audio
   clips and corrections all live in `~/Library/Application Support/Yappy/`, and each can be
   cleared in Settings › Privacy.
 - Accessibility is used to read focus (which app, where the cursor is) and to type. Microphone

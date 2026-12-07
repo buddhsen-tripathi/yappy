@@ -134,11 +134,14 @@ final class DictationController {
             self.bundle = bundle
             boostConfig = config
             state.modelPath = bundle.url.path(percentEncoded: false)
-            state.model = .ready(name: bundle.name, loadSeconds: (ContinuousClock.now - started) / .seconds(1))
+            let seconds = (ContinuousClock.now - started) / .seconds(1)
+            state.model = .ready(name: bundle.name, loadSeconds: seconds)
+            Log.dictation.info("model \(bundle.name, privacy: .public) ready in \(seconds, format: .fixed(precision: 1)) s")
             await configureEngine()  // in case preferences changed while loading
         } catch {
             guard generation == loadGeneration else { return }
             state.model = .failed(error.localizedDescription)
+            Log.dictation.error("model failed to load: \(error.localizedDescription, privacy: .public)")
         }
         state.memoryMB = MemoryProbe.footprintMB()
     }

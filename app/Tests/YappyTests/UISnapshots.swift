@@ -43,6 +43,7 @@ struct UISnapshots {
         }
         let state = AppState()
         state.model = .ready(name: "yappy-0.1-beta-coreml", loadSeconds: 1.4)
+        state.modelPath = "/Users/you/Library/Application Support/Yappy/Models/yappy-0.1-beta-coreml"
         state.memoryMB = 412
         let samples: [(String, Bool, String)] = [
             ("Thanks so much, see you tomorrow at the Lagos office.", false, "Slack"),
@@ -75,6 +76,7 @@ struct UISnapshots {
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false  // Swift owns it; AppKit's own release on close crashed the run
             window.appearance = NSAppearance(named: appearance)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
@@ -116,7 +118,10 @@ struct UISnapshots {
         for (name, phase) in phases {
             try shoot("pill-\(name)", size: NSSize(width: 360, height: 72), { w in PillView(state: w.state, store: w.store) },
                       setup: { w in
-                          if phase != .listening { _ = w.state.transition(to: .listening) }
+                          // The phases in the order the app goes through them (an action follows transcribing).
+                          for step: AppState.Phase in [.listening, .transcribing] where step != phase {
+                              _ = w.state.transition(to: step)
+                          }
                           _ = w.state.transition(to: phase)
                       })
         }
@@ -126,6 +131,7 @@ struct UISnapshots {
         try shoot("answer", size: NSSize(width: 480, height: 360), { w in AnswerHUDView(state: w.state, onClose: {}) },
                   setup: { w in
                       _ = w.state.transition(to: .listening)
+                      _ = w.state.transition(to: .transcribing)
                       _ = w.state.transition(to: .answering(AnswerCard(intent: .ask, query: "what did Maria say about the deadline",
                                                                        context: FocusContext.empty)))
                   })

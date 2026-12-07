@@ -194,3 +194,26 @@ struct BrandTests {
         #expect((0.62...1.38).contains(breath[0]) && (0.9...1.1).contains(breath[1]))
     }
 }
+
+@Suite("Home wording")
+struct HomeWordingTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func rowTimesAreRelativeThenClock() {
+        #expect(HistoryRowTrailing.when(now.addingTimeInterval(-20), now: now) == "Just now")
+        #expect(HistoryRowTrailing.when(now.addingTimeInterval(-4 * 60), now: now) == "4 min ago")
+        let earlier = now.addingTimeInterval(-3 * 3600)
+        if Calendar.current.isDate(earlier, inSameDayAs: now) {
+            #expect(HistoryRowTrailing.when(earlier, now: now) == earlier.formatted(date: .omitted, time: .shortened))
+        }
+    }
+
+    @Test func summaryNamesTodaysWordsOrHowToStart() {
+        var s = StatsSummary()
+        #expect(HomePage.summary(s, hotkey: "Left ⌥", now: now) == "Hold Left ⌥, say something, let go.")
+        s.wordsByDay[Calendar.current.startOfDay(for: now)] = 1_204
+        #expect(HomePage.summary(s, hotkey: "Left ⌥", now: now) == "1,204 words today.")
+        s.wordsPerMinute = 120
+        #expect(HomePage.summary(s, hotkey: "Left ⌥", now: now) == "1,204 words today, about 3× faster than typing.")
+    }
+}

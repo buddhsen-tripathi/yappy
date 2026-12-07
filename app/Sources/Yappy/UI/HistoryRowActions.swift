@@ -105,11 +105,13 @@ struct HistoryRowTrailing: View {
         let copied = learned == nil && history.copiedID == item.id
         let showActions = !copied && learned == nil && (hovering || history.playingID == item.id)
         ZStack(alignment: .trailing) {
-            Text("\(item.commitMs) ms")
-                .font(Theme.Typography.metric)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .help("Key released → text in the app")
-                .opacity(showActions || copied || learned != nil ? 0 : 1)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(Self.when(item.at, now: context.date))
+                    .font(Theme.Typography.metric)
+                    .foregroundStyle(Theme.Palette.inkTertiary)
+                    .help(item.at.formatted(date: .abbreviated, time: .shortened))
+            }
+            .opacity(showActions || copied || learned != nil ? 0 : 1)
             HistoryRowActions(item: item, history: history, size: size)
                 .opacity(showActions ? 1 : 0)
                 .allowsHitTesting(showActions)
@@ -119,5 +121,14 @@ struct HistoryRowTrailing: View {
         .animation(Theme.Motion.fade, value: showActions)
         .animation(Theme.Motion.pop, value: copied)
         .animation(Theme.Motion.pop, value: learned)
+    }
+
+    /// "Just now", "4 min ago", then the clock time; another day adds the date.
+    nonisolated static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 }

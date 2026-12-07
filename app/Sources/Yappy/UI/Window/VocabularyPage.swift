@@ -9,7 +9,7 @@ struct VocabularyPage: View {
 
     var body: some View {
         @Bindable var store = store
-        PageScaffold("Vocabulary", subtitle: "Custom names and terms.") {
+        PageScaffold("Vocabulary", subtitle: "Names and terms Yappy should always get right. It learns more from your fixes.") {
             BentoCard(padding: Theme.Spacing.m) {
                 HStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "plus.circle.fill")
@@ -74,7 +74,7 @@ struct VocabularyPage: View {
 
     private var eyebrow: String {
         let learned = store.prefs.vocabulary.filter(\.isLearned).count
-        return "Your words · \(store.prefs.vocabulary.count)" + (learned > 0 ? " · \(learned) auto-learned" : "")
+        return store.prefs.vocabulary.count.counted("word") + (learned > 0 ? " · \(learned) learned from fixes" : "")
     }
 
     private var strengthHelp: String {
@@ -122,13 +122,10 @@ private struct TermChip: View {
                 .font(Theme.Typography.body.weight(.medium))
                 .strikethrough(!term.isEnabled)
             if term.isLearned {
-                Label("Auto-learned", systemImage: "sparkles")
-                    .labelStyle(.titleAndIcon)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Theme.Palette.wash))
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
+                    .accessibilityLabel("Learned from your fixes")
             }
             Button(action: onRemove) {
                 Image(systemName: "xmark")
@@ -147,6 +144,7 @@ private struct TermChip: View {
         .background(Capsule().fill(term.isEnabled ? AnyShapeStyle(Theme.Palette.accentSoft) : AnyShapeStyle(Theme.Palette.wash)))
         .overlay(Capsule().strokeBorder(term.isEnabled ? Theme.Palette.accent.opacity(0.4) : Theme.Palette.hairline))
         .contentShape(Capsule())
+        .fixedSize()  // a chip is as wide as its word: the flow layout wraps, it never squeezes
         .onTapGesture { term.isEnabled.toggle() }
         .onHover { hovering = $0 }
         .contextMenu {

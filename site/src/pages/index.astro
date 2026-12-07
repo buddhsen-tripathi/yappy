@@ -1,0 +1,222 @@
+---
+import Base from "../layouts/Base.astro";
+import DictationDemo from "../components/DictationDemo.astro";
+import AppleLogo from "../components/AppleLogo.astro";
+import Logo from "../components/Logo.astro";
+import VoiceLevel from "../components/VoiceLevel.astro";
+import { links } from "../links";
+
+// Each feature row shows a real window of the app (rendered by app/Tests/YappyTests/UISnapshots.swift).
+const features = [
+  { label: "Learning", title: "Learns from your fixes", caption: "Fix a misheard name once and Yappy spells it right from then on.", screenshot: "vocabulary", alt: "Yappy's vocabulary, with two words learned from fixes" },
+  { label: "Commands", title: "Commands, built in or your own", caption: "Say “press enter”, or teach it “ship it” for ⌘↩.", screenshot: "commands", alt: "Yappy's commands: your own phrases and the built-in ones" },
+];
+
+const faq = [
+  ["Does it work in my apps?", "Anywhere you can paste text, from Mail to your code editor."],
+  ["What if it gets a word wrong?", "Fix it once and Yappy spells it right after that."],
+  ["Does it work offline?", "Yes, once the 468 MB model has downloaded."],
+  ["Will it run on my Mac?", "It needs Apple Silicon and macOS 15 or later."],
+  ["Does it understand other languages?", "Yes, if you turn off English only in Settings, though only English is fine-tuned."],
+];
+---
+
+<Base>
+  <section class="hero backdrop">
+    <div class="container">
+      <h1>Say it your way. It types it right.</h1>
+      <p class="lede">Hold a key, speak, let go. Yappy types it where your cursor is, tuned for English the way most of the world speaks it.</p>
+      <div class="actions">
+        <a class="btn btn-main" href={links.download}><AppleLogo />Download for Mac</a>
+      </div>
+      <div class="demo-area"><DictationDemo /></div>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <div class="container">
+      <h2 class="heading text-center" data-reveal>Everything happens where you type.</h2>
+      {features.map((f, i) => (
+        <div class:list={["feature", { reversed: i % 2 }]} data-reveal>
+          <div class="feature-text">
+            <p class="label">{f.label}</p>
+            <h3>{f.title}</h3>
+            <p class="caption">{f.caption}</p>
+          </div>
+          <div class="feature-image backdrop">
+            <img class="screenshot light" src={`/screenshots/${f.screenshot}-light.webp`} alt={f.alt} loading="lazy" />
+            <img class="screenshot dark" src={`/screenshots/${f.screenshot}-dark.webp`} alt={f.alt} loading="lazy" />
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="more-features">
+    <div class="container">
+      <h2 class="heading" data-reveal>And that's not all.</h2>
+      <div class="feature-grid" data-reveal>
+        <article>
+          <div class="preview backdrop"><div class="frosted centered">
+            <span class="hands-free"><VoiceLevel size={26} speaking /><i></i><b></b><span>Tap ⌥ · Esc</span></span>
+          </div></div>
+          <h3>Hands-free mode</h3>
+          <p>Tap the key to start, tap again to stop.</p>
+        </article>
+        <article>
+          <div class="preview backdrop"><div class="frosted centered">
+            <div class="screens"><span></span><span class="active"><i></i></span><span></span></div>
+          </div></div>
+          <h3>Every screen</h3>
+          <p>The pill shows up on the screen you're using.</p>
+        </article>
+        <article>
+          <div class="preview backdrop"><div class="frosted centered drag-demo">
+            <span class="dragging"><span class="resting-pill"></span><svg class="cursor" width="22" height="22" viewBox="0 0 24 24" fill="#1a1816" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5v-3a1.5 1.5 0 0 1 3 0V11m0-3a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1.2a6 6 0 0 1-4.8-2.4L3.6 15.4a1.5 1.5 0 0 1 2.3-1.9L8 15.5"/></svg></span>
+          </div></div>
+          <h3>Put the pill anywhere</h3>
+          <p>Drag it, and right-click to send it home.</p>
+        </article>
+        <article>
+          <div class="preview backdrop menu-bar">
+            <img class="screenshot light" src="/screenshots/popover-light.webp" alt="Yappy's menu bar window" loading="lazy" />
+            <img class="screenshot dark" src="/screenshots/popover-dark.webp" alt="Yappy's menu bar window" loading="lazy" />
+          </div>
+          <h3>Lives in the menu bar</h3>
+          <p>Your microphone, key and recent dictations.</p>
+        </article>
+        <a class="card-link" href="/model">
+          <div class="preview backdrop"><div class="frosted centered">
+            <p class="error-rate"><span>25.3%</span>→<b>14.5%</b></p>
+          </div></div>
+          <h3>Its own model <span class="arrow">→</span></h3>
+          <p>Fewer words wrong on accented English.</p>
+        </a>
+        <a class="card-link" href={links.repo}>
+          <div class="preview backdrop"><div class="frosted terminal">
+            <p><span>$</span> git clone github.com/buddhsen-tripathi/yappy</p>
+            <p><span>$</span> ./app/run.sh</p>
+          </div></div>
+          <h3>Open source <span class="arrow">→</span></h3>
+          <p>Read every line of it on GitHub.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="container">
+      <div class="closing-card backdrop" data-reveal>
+        <span class="app-icon"><Logo size={46} /></span>
+        <h2>Start talking.</h2>
+        <p>Free, for Apple Silicon Macs on macOS 15 or later.</p>
+        <a class="btn btn-white" href={links.download}><AppleLogo />Download for Mac</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="faq" id="faq">
+    <div class="container split" data-reveal>
+      <h2 class="heading">FAQ</h2>
+      <div class="faq-list">
+        {faq.map(([q, a]) => (
+          <details><summary>{q}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg></summary><p>{a}</p></details>
+        ))}
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  section { padding: 0; scroll-margin-top: 80px; }
+  .text-center { text-align: center; }
+
+  /* Hero: the backdrop runs under the header, edge to edge. */
+  .hero { margin-top: -69px; padding: 150px 0 64px; }
+  h1 { margin: 0; font-size: clamp(32px, 4.2vw, 54px); line-height: 1.1; letter-spacing: -0.035em; }
+  .lede { max-width: 600px; margin: 14px 0 26px; font-size: 18px; line-height: 1.5; color: var(--ink-2); }
+  .actions { display: flex; gap: 10px; }
+  .demo-area { margin-top: 56px; }
+
+  /* Feature rows, alternating sides, each with a window of the app on the backdrop. */
+  .features { padding: 120px 0 24px; }
+  .features .heading { margin-bottom: 80px; }
+  .feature { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; align-items: center; margin-bottom: 104px; }
+  .feature.reversed { grid-template-columns: 7fr 5fr; }
+  .feature.reversed .feature-text { order: 2; }
+  .feature-text h3 { margin: 0; font-size: 24px; line-height: 1.25; }
+  .caption {
+    margin: 24px 0 0; max-width: 340px; padding: 14px 16px; border-radius: 16px; border-top-left-radius: 6px;
+    background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 20px -12px var(--shadow);
+    font-size: 16px; line-height: 1.5; color: var(--ink-2);
+  }
+  /* The window sits in from the top-left and runs off the panel's other edges. */
+  .feature-image { border-radius: 20px; padding: 40px 0 0 40px; aspect-ratio: 16 / 10; }
+  .feature-image .screenshot { width: 125%; max-width: none; }
+
+  /* The grid of smaller things. */
+  .more-features { padding: 24px 0 120px; }
+  .more-features .heading { margin-bottom: 36px; }
+  .feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 20px; }
+  .feature-grid h3 { margin: 16px 0 4px; font-size: 16.5px; letter-spacing: -0.015em; transition: color 0.15s; }
+  .feature-grid p { margin: 0; font-size: 14.5px; color: var(--ink-2); }
+  .arrow { color: var(--accent); font-weight: 600; }
+  .card-link:hover h3 { color: var(--accent); }
+  .preview { height: 190px; border-radius: 18px; padding: 18px; display: grid; }
+  .frosted {
+    border-radius: 12px; background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.75);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  :global([data-theme="dark"]) .frosted { background: rgba(26, 24, 22, 0.55); border-color: rgba(255, 243, 230, 0.08); }
+  .centered { display: grid; place-items: center; }
+  .hands-free {
+    display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 18px; border-radius: 999px;
+    background: #1a1816; box-shadow: inset 0 0 0 1px rgba(255, 243, 230, 0.1), 0 8px 20px -8px rgba(0, 0, 0, 0.4);
+  }
+  .hands-free i { width: 1px; height: 16px; background: rgba(255, 255, 255, 0.12); }
+  .hands-free b { width: 9px; height: 9px; border-radius: 2px; background: #ff6b4a; }
+  .hands-free span { font: 600 13px/1 var(--sans); color: rgba(255, 255, 255, 0.82); white-space: nowrap; }
+  .screens { display: flex; align-items: center; gap: 8px; width: 86%; }
+  .screens span { flex: 1; aspect-ratio: 16 / 10; border-radius: 6px; background: rgba(255, 255, 255, 0.65); border: 1px solid rgba(42, 30, 18, 0.12); position: relative; }
+  :global([data-theme="dark"]) .screens span { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 243, 230, 0.14); }
+  .screens .active { flex: 1.25; border-color: #ee5a3b; }
+  .screens i { position: absolute; left: 50%; bottom: 7px; width: 22px; height: 5px; margin-left: -11px; border-radius: 999px; background: #1a1816; }
+  .dragging { position: relative; display: block; animation: drift 3.4s ease-in-out infinite; }
+  .resting-pill { display: block; width: 56px; height: 8px; border-radius: 999px; background: #1a1816; box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.35); }
+  .cursor { position: absolute; left: 22px; top: -4px; }
+  @keyframes drift { 0%, 100% { translate: -50px 22px; } 50% { translate: 50px -22px; } }
+  .menu-bar { padding: 18px 18px 0; overflow: hidden; justify-items: center; align-items: start; }
+  .menu-bar .screenshot { width: 62%; border-radius: 12px; }
+  .error-rate { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 18px; color: var(--ink-3); }
+  .error-rate span { font-size: 28px; font-weight: 500; letter-spacing: -0.03em; }
+  .error-rate b { font-size: 38px; font-weight: 650; letter-spacing: -0.03em; color: var(--accent); }
+  .terminal { padding: 18px; align-self: center; font: 12.5px/1.9 var(--mono); color: var(--ink); overflow: hidden; }
+  .terminal p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 12.5px; }
+  .terminal span { color: var(--accent); }
+
+  /* The closing card. */
+  .closing { padding: 0 0 120px; }
+  .closing-card { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 56px 24px; border-radius: 24px; box-shadow: 0 30px 70px -40px rgba(60, 20, 5, 0.5); }
+  .app-icon { display: grid; place-items: center; width: 80px; height: 80px; margin-bottom: 6px; border-radius: 21px; background: #1a1816; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px -12px rgba(0, 0, 0, 0.5); }
+  .closing-card h2 { margin: 0; font-size: clamp(30px, 3.6vw, 42px); }
+  .closing-card p { margin: 0 0 10px; color: var(--ink-2); }
+
+  /* FAQ. */
+  .faq { padding: 0 0 120px; }
+  .split { display: grid; grid-template-columns: 1fr 2.2fr; gap: 40px; align-items: start; }
+  .faq-list { border-radius: 18px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+  details + details { border-top: 1px solid var(--line); }
+  summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 22px; cursor: pointer; list-style: none; font-weight: 500; }
+  summary::-webkit-details-marker { display: none; }
+  summary svg { flex: none; color: var(--ink-3); transition: transform 0.2s; }
+  details[open] summary svg { transform: rotate(180deg); }
+  details p { margin: -6px 22px 18px; color: var(--ink-2); }
+
+  @media (max-width: 860px) {
+    .hero { padding-top: 120px; }
+    .feature, .feature.reversed { grid-template-columns: 1fr; gap: 24px; margin-bottom: 72px; }
+    .feature.reversed .feature-text { order: 0; }
+    .feature-grid { grid-template-columns: 1fr; }
+    .split { grid-template-columns: 1fr; gap: 20px; }
+    }
+</style>

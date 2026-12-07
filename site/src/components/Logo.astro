@@ -1,0 +1,26 @@
+---
+/** The Vocal Bars mark: five waveform bars carving a Y (docs/assets/yappy-mark.svg). */
+interface Props { size?: number; }
+const { size = 28 } = Astro.props;
+const bars = [
+  { x: 11, y: 26, w: 10, h: 20 },
+  { x: 27.25, y: 18, w: 11.5, h: 38 },
+  { x: 43.75, y: 44, w: 12.5, h: 41 },
+  { x: 61.25, y: 18, w: 11.5, h: 38 },
+  { x: 79, y: 26, w: 10, h: 20 },
+];
+const id = `g${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<svg class="logo" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+  <defs>
+    <linearGradient id={id} x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8359" />
+      <stop offset="100%" stop-color="#EB5334" />
+    </linearGradient>
+  </defs>
+  {bars.map((b) => (
+    <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={b.w / 2} fill={`url(#${id})`} />
+  ))}
+</svg>
+

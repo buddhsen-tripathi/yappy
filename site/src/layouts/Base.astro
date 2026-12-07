@@ -1,0 +1,74 @@
+---
+import "../styles/global.css";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+const {
+  title = "Yappy: dictation for Mac that gets your English right",
+  description = "Hold a key, say it your way, let go. Yappy types what you said wherever your cursor is. It runs on your Mac's Neural Engine, sends nothing anywhere, and is tuned for English spoken with an accent.",
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#fbf9f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f0e0d" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/yappy-mark.svg" type="image/svg+xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://heyyappy.com" />
+    <!-- The theme is set before the first paint: the saved choice, else the system's. -->
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem("theme");
+        const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.classList.add("js");
+        if (location.pathname === "/") document.documentElement.classList.add("home");
+      })();
+    </script>
+  </head>
+  <body>
+    <Header />
+    <main><slot /></main>
+    <Footer />
+    <script>
+      // Theme toggle (any [data-theme-toggle] button).
+      document.querySelectorAll("[data-theme-toggle]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const root = document.documentElement;
+          const next = root.dataset.theme === "dark" ? "light" : "dark";
+          root.classList.add("theme-switching");
+          root.dataset.theme = next;
+          localStorage.setItem("theme", next);
+          requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
+        }),
+      );
+      // Follow the system while the visitor hasn't chosen.
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+        if (!localStorage.getItem("theme")) document.documentElement.dataset.theme = e.matches ? "dark" : "light";
+      });
+      // The home page opens on the backdrop: the nav stays clear until the page scrolls.
+      if (document.documentElement.classList.contains("home")) {
+        const onScroll = () => document.documentElement.classList.toggle("scrolled", scrollY > 8);
+        addEventListener("scroll", onScroll, { passive: true }); onScroll();
+      }
+      // Reveal sections as they scroll in.
+      const io = new IntersectionObserver(
+        (entries) => entries.forEach((e) => e.isIntersecting && (e.target.classList.add("revealed"), io.unobserve(e.target))),
+        { rootMargin: "0px 0px -12% 0px" },
+      );
+      document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
+    </script>
+  </body>
+</html>

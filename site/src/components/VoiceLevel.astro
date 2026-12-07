@@ -1,0 +1,43 @@
+---
+/**
+ * The Vocal Bars Y as the app's pill draws it (VocalBars in app/Sources/Yappy/UI/WaveformView.swift):
+ * five bars in the mark's 100-unit box, one ember gradient across them. DictationDemo.astro moves the bars
+ * from script; `speaking` gives a CSS loop for places that only need to look alive.
+ */
+interface Props { size?: number; speaking?: boolean; }
+const { size = 28, speaking = false } = Astro.props;
+// Left pulse, left arm, stem, right arm, right pulse (YWaveShape.bars).
+const bars = [
+  { x: 11, y: 26, w: 10, h: 20, anchor: "center" },
+  { x: 27.25, y: 18, w: 11.5, h: 38, anchor: "center" },
+  { x: 43.75, y: 44, w: 12.5, h: 41, anchor: "bottom" },
+  { x: 61.25, y: 18, w: 11.5, h: 38, anchor: "center" },
+  { x: 79, y: 26, w: 10, h: 20, anchor: "center" },
+];
+const id = `voice${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<svg class:list={["voice-level", { speaking }]} width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+  <defs>
+    <linearGradient id={id} x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8359" />
+      <stop offset="100%" stop-color="#EB5334" />
+    </linearGradient>
+  </defs>
+  {bars.map((b) => (
+    <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={b.w / 2} fill={`url(#${id})`}
+      style={`transform-origin:${b.anchor === "bottom" ? "center bottom" : "center"}`} />
+  ))}
+</svg>
+
+<style>
+  .voice-level rect { transform-box: fill-box; }
+  /* Quiet to voiced, per bar (VocalBarsMeter.quiet and .reach), staggered so they ripple outward. */
+  .speaking rect { animation: voice 0.9s ease-in-out infinite; }
+  .speaking rect:nth-child(2), .speaking rect:nth-child(6) { --quiet: 0.5; --voiced: 1.6; animation-delay: -0.35s; }
+  .speaking rect:nth-child(3), .speaking rect:nth-child(5) { --quiet: 0.66; --voiced: 1.25; animation-delay: -0.15s; }
+  .speaking rect:nth-child(4) { --quiet: 0.95; --voiced: 1.12; animation-duration: 0.7s; }
+  .speaking rect:nth-child(6) { animation-delay: -0.55s; }
+  .speaking rect:nth-child(5) { animation-delay: -0.05s; }
+  @keyframes voice { 0%, 100% { transform: scaleY(var(--quiet, 1)); } 50% { transform: scaleY(var(--voiced, 1)); } }
+</style>

@@ -1,0 +1,261 @@
+---
+/**
+ * The hero: a Mac screen with Yappy's pill at the bottom. Hold ⌥ (or press and hold the key below)
+ * and it listens; let go and a sentence lands in the window, from a different speaker each time.
+ * It plays once by itself, then waits for the visitor.
+ */
+import AppleLogo from "./AppleLogo.astro";
+import Logo from "./Logo.astro";
+import VoiceLevel from "./VoiceLevel.astro";
+---
+
+<div class="demo">
+  <div class="frame"><div class="screen" aria-hidden="true">
+    <div class="menubar">
+      <AppleLogo width={13} height={15} />
+      <b data-app>Mail</b><span>File</span><span>Edit</span><span>View</span><span>Window</span>
+      <div class="status">
+        <span class="menu-icon" data-menu-icon><Logo size={15} /></span>
+        <span data-clock>9:41</span>
+      </div>
+    </div>
+
+    <div class="window">
+      <div class="titlebar"><i class="close"></i><i class="minimize"></i><i class="zoom"></i><p data-title>New Message</p></div>
+      <div class="compose">
+        <p class="recipient"><span>To</span><b data-to>Olumide</b></p>
+        <p class="message"><span data-text></span><i class="caret"></i></p>
+        <p class="sent" data-sent>Sent</p>
+      </div>
+    </div>
+
+    <!-- The app's pill (PillView in FloatingPill.swift): a resting bar that grows into the live Y. -->
+    <div class="pill" data-pill>
+      <span class="level" data-level><VoiceLevel size={28} /></span>
+      <p class="badge"><span>↩</span>Enter</p>
+    </div>
+  </div>
+
+  </div>
+  <div class="try-it">
+    <button class="key hold" data-hold-key aria-label="Hold to talk">⌥</button>
+    <p><b data-cue>Hold ⌥ to try it.</b><span class="mono"><span data-speaker>Ngozi · Lagos</span><span class="latency" data-latency></span></span></p>
+  </div>
+</div>
+
+<script>
+  const samples = [
+    { speaker: "Ngozi · Lagos", app: "Mail", title: "New Message", to: "Olumide",
+      text: "Hi Olumide, can we move the Kubernetes review to Thursday? I'm in Abuja on Monday.", ms: 46 },
+    { speaker: "Mateo · Bogotá", app: "Messages", title: "Camila", to: "Camila",
+      text: "Landing at nine, see you at the hotel.", ms: 39, enter: true },
+    { speaker: "Priya · Pune", app: "Notes", title: "Launch", to: "Launch checklist",
+      text: "Ship the onboarding fix before the Warsaw demo, then write the release notes.", ms: 52 },
+    { speaker: "Oksana · Kyiv", app: "Chat", title: "#design", to: "#design",
+      text: "The new pill looks great. Can we try it a little smaller on the second screen?", ms: 44 },
+  ];
+  const $ = (s: string) => document.querySelector(s) as HTMLElement;
+  const pill = $("[data-pill]"), key = $("[data-hold-key]"), cue = $("[data-cue]"), latency = $("[data-latency]");
+  const text = $("[data-text]"), sent = $("[data-sent]"), menuIcon = $("[data-menu-icon]");
+  const fields = { app: $("[data-app]"), title: $("[data-title]"), to: $("[data-to]"), speaker: $("[data-speaker]") };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  // The Y moves the way VocalBarsMeter and VocalBarsShimmer move it in the app. The voice is made up
+  // here: syllables of random loudness with short gaps, sampled every 40 ms like the app's levels.
+  const voiceLevel = (() => {
+    const rects = [...document.querySelectorAll("[data-level] rect")] as SVGRectElement[];
+    const rest = [[26, 20, "c"], [18, 38, "c"], [44, 41, "b"], [18, 38, "c"], [26, 20, "c"]] as const;
+    const widths = [10, 11.5, 12.5, 11.5, 10];
+    const quiet = [0.5, 0.66, 0.95, 0.66, 0.5], reach = [1.7, 0.72, 0.25, 0.72, 1.7], lag = [4, 2, 0, 1, 3];
+    let mode: "off" | "listening" | "transcribing" = "off", raf = 0, last = 0, sampled = 0, target = 0, level = 0;
+    const levels: number[] = [], shown = [...quiet];
+    function draw(scales: number[], bright?: number[]) {
+      rects.forEach((r, i) => {
+        const [y, h, anchor] = rest[i], mid = y + h / 2;
+        const limit = anchor === "c" ? 2 * Math.min(mid, 100 - mid) : y + h;
+        const height = Math.min(limit, Math.max(widths[i], h * scales[i]));
+        r.setAttribute("height", String(height));
+        r.setAttribute("y", String(anchor === "c" ? mid - height / 2 : y + h - height));
+        r.style.opacity = bright ? String(bright[i]) : "1";
+      });
+    }
+    function frame(now: number) {
+      const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+      if (mode === "listening") {
+        if (now - sampled > 40) {
+          sampled = now;
+          if (Math.random() < 0.12) target = Math.random() < 0.25 ? 0.03 : 0.35 + Math.random() * 0.65;
+          level += (target - level) * 0.45;
+          levels.push(level); if (levels.length > 8) levels.shift();
+        }
+        for (let i = 0; i < 5; i++) {
+          const l = levels[levels.length - 1 - lag[i]] ?? 0;
+          const t = quiet[i] + reach[i] * l;
+          shown[i] += (t - shown[i]) * Math.min(1, (t > shown[i] ? 26 : 8) * dt);
+        }
+        draw(shown);
+      } else if (mode === "transcribing") {
+        const crest = -0.3 + 1.6 * ((now / 1000) % 1.1) / 1.1;
+        const glow = [0, 1, 2, 3, 4].map((i) => Math.exp(-((i / 4 - crest) ** 2) / 0.025));
+        draw([0.75, 0.85, 0.95, 0.85, 0.75].map((r, i) => r * (0.92 + 0.16 * glow[i])), glow.map((g) => 0.35 + 0.65 * g));
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    return {
+      start(m: "listening" | "transcribing") { mode = m; if (!raf) { last = 0; raf = requestAnimationFrame(frame); } },
+      stop() { mode = "off"; cancelAnimationFrame(raf); raf = 0; levels.length = 0; level = target = 0; shown.splice(0, 5, ...quiet); },
+    };
+  })();
+
+  let i = 0, state: "idle" | "listening" | "busy" = "idle", downAt = 0, visitorStarted = false;
+
+  function showSample() {
+    const s = samples[i];
+    fields.app.textContent = s.app; fields.title.textContent = s.title; fields.to.textContent = s.to;
+    fields.speaker.textContent = s.speaker;
+    text.textContent = ""; text.parentElement!.classList.remove("landed"); sent.classList.remove("on");
+  }
+
+  function press() {
+    if (state !== "idle") return;
+    state = "listening"; downAt = performance.now();
+    showSample();
+    key.classList.add("down"); pill.className = "pill listening"; menuIcon.classList.add("on"); voiceLevel.start("listening");
+    cue.textContent = "Listening. Let go when you're done."; latency.textContent = "";
+  }
+
+  async function release() {
+    if (state !== "listening") return;
+    key.classList.remove("down");
+    if (performance.now() - downAt < 450) {
+      state = "idle"; pill.className = "pill"; menuIcon.classList.remove("on"); voiceLevel.stop();
+      cue.textContent = "Hold it a moment longer."; return;
+    }
+    state = "busy";
+    const s = samples[i];
+    pill.className = "pill transcribing"; menuIcon.classList.remove("on"); voiceLevel.start("transcribing");
+    await wait(380);
+    text.textContent = s.text; text.parentElement!.classList.add("landed");
+    pill.className = "pill"; voiceLevel.stop();
+    latency.textContent = ` · landed in ${s.ms} ms`; cue.textContent = visitorStarted ? "Again? Hold ⌥." : "Your turn. Hold ⌥.";
+    if (s.enter) {
+      await wait(420); pill.className = "pill badge-on";
+      await wait(380); sent.classList.add("on");
+      await wait(1100); pill.className = "pill";
+    }
+    i = (i + 1) % samples.length;
+    await wait(500);
+    state = "idle";
+  }
+
+  // The visitor drives it: the Option key anywhere on the page, or the key on screen.
+  addEventListener("keydown", (e) => { if (e.key === "Alt" && !e.repeat) { visitorStarted = true; press(); } });
+  addEventListener("keyup", (e) => { if (e.key === "Alt") release(); });
+  key.addEventListener("pointerdown", (e) => { visitorStarted = true; key.setPointerCapture(e.pointerId); press(); });
+  key.addEventListener("pointerup", release);
+  key.addEventListener("pointercancel", release);
+
+  // Until they do, it shows itself every few seconds.
+  (async () => {
+    showSample();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { text.textContent = samples[0].text; text.parentElement!.classList.add("landed"); return; }
+    await wait(1400);
+    while (!visitorStarted) {
+      press(); await wait(2200); if (visitorStarted) break; await release();
+      for (let t = 0; t < 14 && !visitorStarted; t++) await wait(400);
+    }
+  })();
+</script>
+
+<style>
+  .demo { width: 100%; }
+
+  /* The media frame: a plain, neutral Mac screen, so only Yappy's pill carries colour. */
+  .frame {
+    border-radius: 20px; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 40px 90px -40px rgba(0, 0, 0, 0.45);
+  }
+  .screen {
+    --wall-a: #d9d9db; --wall-b: #f2f2f3; --wall-c: #e6e6e8; --wall-d: #c9c9cc;
+    --win: rgba(255, 255, 255, 0.92); --win-ink: #1d1d1f; --win-line: rgba(0, 0, 0, 0.08); --bar: rgba(255, 255, 255, 0.5);
+    position: relative; overflow: hidden; aspect-ratio: 16 / 9;
+    background:
+      radial-gradient(60% 80% at 12% 100%, var(--wall-a), transparent 62%),
+      radial-gradient(55% 70% at 92% 0%, var(--wall-b), transparent 60%),
+      radial-gradient(40% 60% at 70% 90%, var(--wall-d), transparent 70%),
+      linear-gradient(160deg, var(--wall-b), var(--wall-c) 50%, var(--wall-d));
+    color: var(--win-ink); text-align: left;
+  }
+  :global([data-theme="dark"]) .screen {
+    --wall-a: #3a3a3c; --wall-b: #1c1c1e; --wall-c: #161618; --wall-d: #2c2c2e;
+    --win: rgba(44, 44, 46, 0.92); --win-ink: #f5f5f7; --win-line: rgba(255, 255, 255, 0.08); --bar: rgba(0, 0, 0, 0.35);
+  }
+  .menubar {
+    display: flex; align-items: center; gap: 18px; height: 28px; padding: 0 16px;
+    background: var(--bar); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%);
+    font-size: 12.5px; color: var(--win-ink);
+  }
+  .menubar b { font-weight: 600; }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .menu-icon { padding: 3px 5px; border-radius: 5px; transition: background 0.2s; }
+  .menu-icon.on { background: color-mix(in srgb, var(--win-ink) 14%, transparent); }
+
+  .window {
+    position: absolute; left: 50%; top: 15%; width: 60%; transform: translateX(-50%);
+    border-radius: 12px; background: var(--win);
+    backdrop-filter: blur(30px) saturate(150%); -webkit-backdrop-filter: blur(30px) saturate(150%);
+    box-shadow: 0 0 0 1px var(--win-line), 0 30px 70px -20px rgba(0, 0, 0, 0.3);
+  }
+  .titlebar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--win-line); }
+  .titlebar i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15); }
+  .titlebar .close { background: #ff5f57; } .titlebar .minimize { background: #febc2e; } .titlebar .zoom { background: #28c840; }
+  .titlebar p { margin: 0 auto; transform: translateX(-30px); font-size: 12.5px; font-weight: 600; opacity: 0.7; }
+  .compose { padding: 18px 26px 26px; min-height: 178px; }
+  .recipient { display: flex; gap: 10px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--win-line); font-size: 13px; }
+  .recipient span { opacity: 0.45; }
+  .recipient b { font-weight: 500; }
+  .message { margin: 0; font-size: clamp(15px, 1.8vw, 19px); line-height: 1.5; min-height: 58px; }
+  .message span { transition: opacity 0.25s ease, filter 0.25s ease; }
+  .message:not(.landed) span { opacity: 0; filter: blur(5px); }
+  .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--win-ink); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .sent { margin: 12px 0 0; font-size: 12.5px; font-weight: 600; color: var(--success); opacity: 0; transition: opacity 0.3s; }
+  .sent.on { opacity: 1; }
+
+  /* PillView: warm obsidian glass with a warm hairline, 40 pt tall, 18 pt each side of the content;
+     at rest an ultra-slim 40 × 6 bar. It morphs with a spring (Theme.Motion.morph). */
+  .pill {
+    position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
+    display: grid; place-items: center; width: 40px; height: 6px; border-radius: 999px;
+    background: rgba(26, 24, 22, 0.86);
+    backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: inset 0 0 0 1px rgba(255, 243, 230, 0.1), 0 6px 28px rgba(0, 0, 0, 0.3);
+    transition: width 0.42s cubic-bezier(0.25, 1, 0.35, 1.12), height 0.42s cubic-bezier(0.25, 1, 0.35, 1.12);
+  }
+  .pill.listening, .pill.transcribing { width: 64px; height: 40px; }
+  .pill.badge-on { width: 100px; height: 40px; }
+  .level, .badge { grid-area: 1 / 1; opacity: 0; transform: scale(0.85); transition: opacity 0.2s, transform 0.2s; }
+  .pill.listening .level, .pill.transcribing .level { opacity: 1; transform: none; }
+  .badge { margin: 0; display: flex; gap: 8px; align-items: center; font: 600 13px/1 var(--sans); color: #fff; white-space: nowrap; }
+  .badge span { color: #ff8359; font-size: 14px; font-weight: 700; }
+  .pill.badge-on .badge { opacity: 1; transform: none; }
+
+  .try-it {
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    width: fit-content; margin: 28px auto 0; padding: 12px 22px 12px 12px; border-radius: 22px;
+    background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid var(--line);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .key.hold { min-width: 62px; height: 56px; font-size: 23px; border-radius: 14px; cursor: pointer; touch-action: none; }
+  .try-it p { margin: 0; display: grid; gap: 4px; text-align: left; }
+  .try-it b { font-weight: 600; font-size: 15px; }
+  .try-it .mono { min-height: 1em; }
+  .try-it .latency { color: var(--success); }
+
+  @media (max-width: 700px) {
+    .frame { border-radius: 14px; }
+    .screen { aspect-ratio: 4 / 5; }
+    .window { width: 90%; top: 12%; }
+    .menubar span:not(.menu-icon) { display: none; }
+  }
+</style>

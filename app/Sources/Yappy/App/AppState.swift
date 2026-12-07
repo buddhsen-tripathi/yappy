@@ -18,6 +18,14 @@ final class AppState {
     enum ModelStatus: Equatable {
         case loading(String)  // what it's doing
         case ready(name: String, loadSeconds: Double)
+        /// No model on this Mac yet: it downloads once, when the user asks (`requestModelDownload`).
+        case missing
+        case failed(String)
+    }
+
+    /// The model download in progress, or how it stopped.
+    enum Download: Equatable {
+        case running(done: Int64, total: Int64)
         case failed(String)
     }
 
@@ -45,6 +53,9 @@ final class AppState {
     var memoryMB = 0
     /// Folder of the loaded model bundle.
     var modelPath: String?
+    var download: Download?
+    /// Starts (or retries) the model download; set by the dictation controller.
+    @ObservationIgnored var requestModelDownload: @MainActor () -> Void = {}
     private(set) var history: [Dictation] = []
     /// Recent microphone levels (linear RMS), newest last, for the waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: AppState.levelCount)

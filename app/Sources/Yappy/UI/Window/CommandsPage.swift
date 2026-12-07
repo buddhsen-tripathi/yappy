@@ -8,7 +8,7 @@ struct CommandsPage: View {
 
     var body: some View {
         @Bindable var store = store
-        PageScaffold("Commands", subtitle: "Voice shortcuts and actions.") {
+        PageScaffold("Commands", subtitle: "Say one at the end of a sentence, after a short pause.") {
             Button { editing = EditorItem(command: CustomCommand(phrase: "", action: .shortcut(KeyCombo(keyCode: 0, modifiers: 0, display: ""))), isNew: true) } label: {
                 Label("New command", systemImage: "plus")
             }
@@ -43,17 +43,10 @@ struct CommandsPage: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                MetricEyebrow("Built in")
-                BentoCard(padding: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(Self.builtIns, id: \.phrase) { item in
-                            BuiltInRow(phrase: item.phrase, detail: item.detail, symbol: item.symbol)
-                            if item.phrase != Self.builtIns.last?.phrase { Divider().padding(.leading, Theme.Spacing.l) }
-                        }
-                    }
-                }
-            }
+            BuiltInSection(title: "Built in", items: Self.builtIns)
+            BuiltInSection(title: "Preview: say “Yappy” first", items: Self.previews,
+                           note: "These open a card with what Yappy understood and the text it would use. "
+                               + "Answers, search and rewriting aren't available yet.")
         }
         .sheet(item: $editing) { item in
             CommandEditor(command: item.command, isNew: item.isNew) { saved in
@@ -78,10 +71,37 @@ struct CommandsPage: View {
         ("new paragraph", "Leaves a blank line.", "paragraphsign"),
         ("scratch that", "Deletes your last dictation.", "delete.backward"),
         ("undo", "Presses ⌘Z.", "arrow.uturn.backward"),
-        ("Yappy, search …", "Searches for it.", "magnifyingglass"),
-        ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),
-        ("Yappy, <any question>", "Asks the assistant.", "sparkles"),
     ]
+
+    private static let previews: [(phrase: String, detail: String, symbol: String)] = [
+        ("Yappy, search …", "A search request.", "magnifyingglass"),
+        ("Yappy, make it …", "A rewrite of the selection.", "wand.and.stars"),
+        ("Yappy, <any question>", "A question.", "sparkles"),
+    ]
+}
+
+private struct BuiltInSection: View {
+    let title: String
+    let items: [(phrase: String, detail: String, symbol: String)]
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            MetricEyebrow(title)
+            if let note {
+                Text(note).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            BentoCard(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(items, id: \.phrase) { item in
+                        BuiltInRow(phrase: item.phrase, detail: item.detail, symbol: item.symbol)
+                        if item.phrase != items.last?.phrase { Divider().padding(.leading, Theme.Spacing.l) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private struct Example: View {

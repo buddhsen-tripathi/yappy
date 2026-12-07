@@ -8,7 +8,7 @@ struct HomePage: View {
     @Environment(StatsStore.self) private var stats
 
     var body: some View {
-        PageScaffold(Self.greeting()) {
+        PageScaffold(Self.greeting(), subtitle: Self.summary(stats.summary, hotkey: store.prefs.hotkey.label)) {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 MetricEyebrow("This session")
                 HStack(alignment: .top, spacing: 20) {
@@ -48,6 +48,16 @@ struct HomePage: View {
         .onAppear { stats.refresh() }
     }
 
+    /// One line under the greeting: today's words and what they saved, or how to start.
+    static func summary(_ s: StatsSummary, hotkey: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let today = s.wordsByDay[calendar.startOfDay(for: now)] ?? 0
+        guard today > 0 else { return "Hold \(hotkey), say something, let go." }
+        let words = "\(today.formatted()) word\(today == 1 ? "" : "s") today"
+        guard let wpm = s.wordsPerMinute, Double(wpm) >= StatsSummary.typingWPM * 1.5 else { return words + "." }
+        let times = (Double(wpm) / StatsSummary.typingWPM * 10).rounded() / 10
+        return words + ", about \(times.formatted())× faster than typing."
+    }
+
     static func greeting(at date: Date = Date()) -> String {
         switch Calendar.current.component(.hour, from: date) {
         case 5..<12: "Good morning"
@@ -68,19 +78,16 @@ private struct SessionRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            Text(item.at.formatted(date: .omitted, time: .shortened))
-                .font(Theme.Typography.metric)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .frame(width: 58, alignment: .leading)
-                .padding(.top, 2)
             AppGlyph(bundleID: item.bundleID)
             VStack(alignment: .leading, spacing: 3) {
                 if editing {
                     HistoryFixField(item: item, history: history)
+                } else if item.isCommand {
+                    CommandChip(text: item.text)
                 } else {
                     Text(item.text)
                         .font(Theme.Typography.body)
-                        .foregroundStyle(item.isCommand ? Theme.Palette.inkSecondary : Theme.Palette.ink)
+                        .foregroundStyle(Theme.Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let app = item.app {
@@ -101,6 +108,23 @@ private struct SessionRow: View {
         .onTapGesture { if !editing { history.copy(item) } }
         .help(item.canCopy ? "Click to copy" : "")
         .accessibilityAddTraits(item.canCopy ? .isButton : [])
+    }
+}
+
+/// A command that ran, shown as what it is rather than as dictated text.
+private struct CommandChip: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: text.lowercased().hasPrefix("yappy") ? "sparkle" : "command")
+                .font(.system(size: 10, weight: .semibold))
+            Text(text).font(Theme.Typography.caption.weight(.medium)).lineLimit(2)
+        }
+        .foregroundStyle(Theme.Palette.accent)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Theme.Palette.accentSoft))
     }
 }
 
@@ -208,10 +232,14 @@ private struct StatusLine: View {
     }
 
     private var text: String {
+        if case .running(let done, let total)? = state.download {
+            return "Downloading the speech model · \(Int(Double(done) / Double(max(total, 1)) * 100))%"
+        }
         switch state.model {
-        case .loading(let what): what
-        case .ready: state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
-        case .failed: "Model unavailable"
+        case .loading(let what): return what
+        case .ready: return state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
+        case .missing: return "Speech model not downloaded"
+        case .failed: return "Model unavailable"
         }
     }
 
@@ -219,6 +247,7 @@ private struct StatusLine: View {
         switch state.model {
         case .loading: Theme.Palette.warning
         case .ready: Theme.Palette.success
+        case .missing: Theme.Palette.warning
         case .failed: Theme.Palette.live
         }
     }

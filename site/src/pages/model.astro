@@ -1,0 +1,87 @@
+---
+import Base from "../layouts/Base.astro";
+import { links } from "../links";
+
+// results/yappy-0.1-beta-public and results/yappy-0.1-beta-train. Word error rate: lower is better.
+const publicSets = [
+  ["EdAcc (accented conversation)", 12.6, 12.7],
+  ["LibriSpeech clean", 2.0, 1.9],
+  ["LibriSpeech other", 3.7, 3.7],
+  ["AMI meetings", 11.3, 10.8],
+  ["FLEURS", 7.0, 6.4],
+] as const;
+const heldOut = [
+  ["Spanish", 25.3, 14.5],
+  ["Eastern European", 23.6, 10.8],
+  ["Meetings (AMI)", 14.1, 9.4],
+  ["Nigerian", 12.7, 11.3],
+] as const;
+const data = [
+  ["Earnings calls", "75.6 h"], ["Indian English lectures", "58.6 h"], ["Read English (replay)", "44.3 h"],
+  ["Meetings", "15.0 h"], ["Command clips", "14.7 h"], ["European Parliament", "14.6 h"],
+  ["Nigerian English", "8.5 h"], ["Indian English", "8.1 h"], ["Learners (Mexico, China, Myanmar)", "6.8 h"],
+];
+---
+
+<Base title="The model · Yappy">
+  <section class="intro">
+    <div class="container">
+      <p class="mono">yappy-0.1-beta · fine-tuned from NVIDIA Parakeet TDT 0.6B v3</p>
+      <h1>Tuned for the rest <span>of English.</span></h1>
+      <div class="actions">
+        <a class="btn btn-main" href={links.weights}>Weights on Hugging Face</a>
+        <a class="btn btn-soft" href={links.card}>Model card</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="content">
+    <div class="container results">
+      <div class="card">
+        <h2 class="heading">Speakers it never heard</h2>
+        <table>
+          <thead><tr><th>Words wrong</th><th>Base</th><th>Yappy</th></tr></thead>
+          <tbody>{heldOut.map(([n, b, y]) => <tr><td>{n}</td><td>{b.toFixed(1)}%</td><td class="better">{y.toFixed(1)}%</td></tr>)}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2 class="heading">Public benchmarks</h2>
+        <table>
+          <thead><tr><th>Words wrong</th><th>Base</th><th>Yappy</th></tr></thead>
+          <tbody>{publicSets.map(([n, b, y]) => <tr><td>{n}</td><td>{b.toFixed(1)}%</td><td class:list={{ better: y < b }}>{y.toFixed(1)}%</td></tr>)}</tbody>
+        </table>
+        <p class="note">EdAcc is next.</p>
+      </div>
+      <div class="card wide">
+        <h2 class="heading">246 hours of training data, <span>all licensed for commercial use</span></h2>
+        <ul class="data-list">{data.map(([n, h]) => <li><span>{n}</span><span class="mono">{h}</span></li>)}</ul>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .intro { padding: 88px 0 56px; }
+  h1 { font-size: clamp(32px, 4.2vw, 54px); line-height: 1.1; margin: 16px 0 28px; letter-spacing: -0.035em; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .content { padding: 24px 0 72px; }
+  .results { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { padding: 28px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+  .wide { grid-column: span 2; }
+  .heading { font-size: 22px; margin-bottom: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th:first-child { text-align: left; }
+  th { text-align: right; font: 500 12.5px/1 var(--mono); color: var(--ink-3); padding: 0 0 10px; }
+  td { padding: 11px 0; border-top: 1px solid var(--line); }
+  td + td { text-align: right; width: 80px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+  td + td.better { color: var(--accent); font-weight: 600; }
+  .note { margin: 16px 0 0; font-size: 13.5px; color: var(--ink-3); }
+  .data-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 32px; }
+  .data-list li { display: flex; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  @media (max-width: 800px) {
+    .results { grid-template-columns: 1fr; }
+    .wide { grid-column: auto; }
+    .data-list { grid-template-columns: 1fr; }
+  }
+</style>

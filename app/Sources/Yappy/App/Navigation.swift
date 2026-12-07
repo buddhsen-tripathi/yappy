@@ -25,7 +25,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .system: "System"
-        case .localContext: "Local Context"
+        case .localContext: "Model"
         case .privacy: "Privacy"
         }
     }

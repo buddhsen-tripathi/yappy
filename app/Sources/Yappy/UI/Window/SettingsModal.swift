@@ -60,7 +60,11 @@ private struct SectionList: View {
                 .padding(.bottom, Theme.Spacing.s)
             ForEach(SettingsSection.allCases) { section in
                 Button { selection = section } label: {
-                    Label(section.title, systemImage: section.symbol)
+                    Label {
+                        Text(section.title)
+                    } icon: {
+                        Image(systemName: section.symbol).frame(width: 20)  // labels line up whatever the glyph's width
+                    }
                         .font(Theme.Typography.body)
                         .foregroundStyle(selection == section ? Theme.Palette.ink : Theme.Palette.inkSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +139,7 @@ private struct GeneralSettings: View {
         if let uid = store.prefs.microphoneUID {
             return devices.first { $0.uid == uid }?.name ?? "Disconnected device"
         }
-        return "Auto-detect (\(AudioDevices.defaultInputName() ?? "none"))"
+        return AudioDevices.defaultInputName().map { "Follows the system: \($0)" } ?? "No microphone found"
     }
 }
 
@@ -242,9 +246,12 @@ private struct LocalContextSettings: View {
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 26) {
-            SettingsGroup(title: "Model") {
+            SettingsGroup(title: "Speech model") {
                 SettingsRow("Model bundle", subtitle: state.modelPath.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Not loaded") {
                     ModelStatusLine(model: state.model).fixedSize()
+                }
+                if state.model == .missing || state.download != nil {
+                    HStack { Spacer(); ModelSetup(); Spacer() }.padding(.vertical, Theme.Spacing.s)
                 }
                 SettingsRow("Memory", subtitle: "Yappy's own memory. Weights on the Neural Engine are not counted.") {
                     Text(state.memoryMB > 0 ? "\(state.memoryMB) MB" : "–").font(Theme.Typography.metric)
@@ -312,7 +319,7 @@ private struct PrivacySettings: View {
                     .foregroundStyle(Theme.Palette.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Everything stays on this Mac").font(Theme.Typography.heading)
-                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere.")
+                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere. Its only connection is downloading the speech model from heyyappy.com, once, when you ask.")
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)

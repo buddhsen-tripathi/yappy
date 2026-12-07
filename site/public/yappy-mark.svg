@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <linearGradient id="yappy-coral" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8359"/>
+      <stop offset="100%" stop-color="#EB5334"/>
+    </linearGradient>
+  </defs>
+  <!-- 5-bar acoustic waveform carving a geometric Y -->
+  <rect x="11" y="26" width="10" height="20" rx="5" fill="url(#yappy-coral)"/>
+  <rect x="27.25" y="18" width="11.5" height="38" rx="5.75" fill="url(#yappy-coral)"/>
+  <rect x="43.75" y="44" width="12.5" height="41" rx="6.25" fill="url(#yappy-coral)"/>
+  <rect x="61.25" y="18" width="11.5" height="38" rx="5.75" fill="url(#yappy-coral)"/>
+  <rect x="79" y="26" width="10" height="20" rx="5" fill="url(#yappy-coral)"/>
+</svg>

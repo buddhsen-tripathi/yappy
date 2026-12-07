@@ -54,7 +54,8 @@ private struct SpeedCard: View {
         BentoCard {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 Headline(value: summary.wordsPerMinute.map(String.init) ?? "–", label: "Words per minute")
-                ArcGauge(fraction: Double(summary.wordsPerMinute ?? 0) / 200) {
+                // The arc fills with the speed-up over typing; 10× fills it.
+                ArcGauge(fraction: Double(summary.wordsPerMinute ?? 0) / StatsSummary.typingWPM / 10) {
                     VStack(spacing: 0) {
                         if let times = summary.timesFasterThanTyping {
                             Text("\(times.formatted(.number.precision(.fractionLength(1))))×").font(Theme.Typography.statSmall)
@@ -78,7 +79,7 @@ private struct LatencyCard: View {
     var body: some View {
         BentoCard {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                Headline(value: summary.medianCommitMs.map { "\($0) ms" } ?? "–", label: "Release → text · median")
+                Headline(value: summary.medianCommitMs.map { "\($0) ms" } ?? "–", label: "Key up to text, typically")
                 Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
                 Fact(symbol: "command", text: "\(summary.commandsRun.counted("command")) run")
                 Fact(symbol: "waveform", text: summary.dictations.counted("dictation"))
@@ -146,9 +147,9 @@ private struct AppUsageCard: View {
         BentoCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Desktop usage").font(Theme.Typography.cardTitle)
+                    Text("Where you dictate").font(Theme.Typography.cardTitle)
                     Spacer()
-                    MetricEyebrow("Apps used | \(apps.count)")
+                    MetricEyebrow(apps.count.counted("app"))
                 }
                 if rows.isEmpty {
                     Text("Dictate into a few apps to see where your words go.")
@@ -189,7 +190,7 @@ private struct StreakCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(summary.currentStreak) day streak").font(Theme.Typography.cardTitle)
                     Spacer()
-                    MetricEyebrow("Longest | \(summary.longestStreak.counted("day"))")
+                    MetricEyebrow("Longest: \(summary.longestStreak.counted("day"))")
                 }
                 GeometryReader { geo in
                     StreakHeatmap(activity: activity, streak: summary.streakDays,

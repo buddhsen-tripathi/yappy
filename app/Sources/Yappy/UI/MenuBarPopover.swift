@@ -99,6 +99,7 @@ private struct MicrophoneRow: View {
         HStack(spacing: Theme.Spacing.m) {
             RowSymbol(name: "mic.fill")
             Text("Microphone").font(Theme.Typography.body)
+                .fixedSize()  // the label stays whole; a long device name gives way instead
             Spacer(minLength: Theme.Spacing.s)
             Picker("Microphone", selection: $store.prefs.microphoneUID) {
                 Text(autoLabel).tag(String?.none)
@@ -111,8 +112,9 @@ private struct MicrophoneRow: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .buttonStyle(.borderless)
-            .frame(maxWidth: 190, alignment: .trailing)
-            .fixedSize(horizontal: false, vertical: true)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .layoutPriority(-1)
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
@@ -181,6 +183,7 @@ private struct StatusDot: View {
         case (.transcribing, _): ("Transcribing", Theme.Palette.coral)
         case (.error, _): ("Error", Theme.Palette.warning)
         case (_, .loading): ("Loading", Theme.Palette.warning)
+        case (_, .missing): ("No model", Theme.Palette.warning)
         case (_, .failed): ("No model", Theme.Palette.warning)
         default: ("Ready", Theme.Palette.success)
         }

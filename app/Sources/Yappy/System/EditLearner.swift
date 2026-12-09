@@ -19,12 +19,6 @@ final class EditLearner {
     nonisolated static let maxSpanWords = 3
     /// Fields longer than this aren't read (a whole document isn't worth diffing).
     static let maxFieldLength = 20_000
-    /// Their "field" is the whole scrollback, and what changes in it is output, not a fix.
-    static let terminals: Set<String> = [
-        "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty",
-        "org.alacritty", "io.alacritty", "com.mitchellh.ghostty", "co.zeit.hyper", "org.tabby",
-    ]
-
     private let store: PreferencesStore
     private let clips: ClipStore
     let logURL: URL
@@ -55,7 +49,7 @@ final class EditLearner {
     static func captureTarget() -> Target? {
         guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
+              !FocusContext.terminals.contains(app.bundleIdentifier ?? "") else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
         guard let element: AXUIElement = root.value(kAXFocusedUIElementAttribute) else { return nil }
@@ -155,6 +149,17 @@ final class EditLearner {
         } catch {
             // Learning is a nicety: a failed write must never get in the way of dictation.
         }
+    }
+
+    /// How many fixes `corrections.jsonl` holds.
+    var loggedCount: Int {
+        guard let data = try? Data(contentsOf: logURL) else { return 0 }
+        return data.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
+    }
+
+    /// Deletes `corrections.jsonl`. The vocabulary it taught stays (it's edited in Vocabulary).
+    func clearLog() {
+        try? FileManager.default.removeItem(at: logURL)
     }
 
     // MARK: Diffing

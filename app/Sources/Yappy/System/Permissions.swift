@@ -11,7 +11,7 @@ enum Permission: String, CaseIterable, Identifiable, Sendable {
     var title: String { self == .microphone ? "Microphone" : "Accessibility" }
 
     var purpose: String {
-        self == .microphone ? "Hear you while the hotkey is held" : "Hotkey, typing and reading focus"
+        self == .microphone ? "Hear you while you dictate" : "Hotkey, typing and reading focus"
     }
 
     var symbol: String { self == .microphone ? "mic.fill" : "accessibility" }

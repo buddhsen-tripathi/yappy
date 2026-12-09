@@ -101,13 +101,13 @@ final class DictationController {
         }
     }
 
-    /// Re-weights the booster when vocabulary, commands or English-only change. Cheap: no model reload.
+    /// Re-weights the booster when vocabulary, commands or languages change. Cheap: no model reload.
     private func configureEngine() async {
         guard let engine, let bundle else { return }
-        let config = Keyterms.Config(keyterms: store.prefs.keyterms(for: bundle.profile), englishOnly: store.prefs.englishOnly)
+        let config = store.prefs.boostConfig(for: bundle.profile)
         guard config != boostConfig else { return }
         boostConfig = config
-        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly)
+        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed)
     }
 
     // MARK: Model
@@ -154,11 +154,11 @@ final class DictationController {
         let started = ContinuousClock.now
         do {
             let bundle = try ModelBundle.locate(preferred: store.prefs.modelPath)
-            let config = Keyterms.Config(keyterms: store.prefs.keyterms(for: bundle.profile), englishOnly: store.prefs.englishOnly)
+            let config = store.prefs.boostConfig(for: bundle.profile)
             // Load and warm up off the main actor: the first run compiles the encoder for the Neural Engine.
             let engine = try await Task.detached(priority: .userInitiated) {
-                let engine = try ParakeetCoreML(bundle: bundle, englishOnly: config.englishOnly)
-                await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly)
+                let engine = try ParakeetCoreML(bundle: bundle, englishOnly: config.englishOnly, allowed: config.allowed)
+                await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed)
                 try await engine.warmUp()
                 return engine
             }.value
@@ -373,8 +373,7 @@ final class DictationController {
         }
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
-            var context = focus
-            if !store.prefs.shareFocusContext { (context.windowTitle, context.selectedText) = (nil, nil) }
+            let context = store.prefs.shareFocusContext ? focus.addingWindowAndSelection() : focus
             state.transition(to: .answering(AnswerCard(intent: assistant.kind, query: assistant.arg, context: context)))
             return
         }

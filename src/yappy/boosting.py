@@ -120,17 +120,20 @@ def _first_word_only(inner):
     return Machine((True, False, inner.start), step, potential, at_end)
 
 
-def _english_only(penalty: float):
+def _english_only(penalty: float, allowed: frozenset[str] = frozenset()):
+    """Penalize each character that is neither ASCII nor one of ``allowed`` (the letters of the
+    other languages the user speaks, ``yappy.languages``)."""
     from parakeet_mlx.boost import Machine
 
     def step(state, ch):
-        return state, (0.0 if ch.isascii() else -penalty)
+        return state, (0.0 if ch.isascii() or ch in allowed else -penalty)
 
     return Machine(None, step)
 
 
 @lru_cache(maxsize=8)
-def _machine(items: tuple[tuple[str, float], ...], english_only: bool, vocab: tuple[str, ...]):
+def _machine(items: tuple[tuple[str, float], ...], english_only: bool, vocab: tuple[str, ...],
+             allowed: frozenset[str] = frozenset()):
     from parakeet_mlx.boost import combine, lift, words
 
     parts = []
@@ -146,15 +149,17 @@ def _machine(items: tuple[tuple[str, float], ...], english_only: bool, vocab: tu
     if rest:
         parts.append(words(rest))
     if english_only:
-        parts.append(_english_only(NON_ENGLISH_PENALTY))
+        parts.append(_english_only(NON_ENGLISH_PENALTY, allowed))
     if not parts:
         return None
     return lift(parts[0] if len(parts) == 1 else combine(*parts), list(vocab))
 
 
-def machine(keyterms, vocab: list[str], english_only: bool = False):
-    """Token-level boosting machine for ``vocab``, or None if there is nothing to apply."""
+def machine(keyterms, vocab: list[str], english_only: bool = False, allowed: frozenset[str] = frozenset()):
+    """Token-level boosting machine for ``vocab``, or None if there is nothing to apply.
+
+    ``english_only`` keeps output to ASCII plus ``allowed`` (see ``yappy.languages``)."""
     w = weights_for(keyterms)
     if not w and not english_only:
         return None
-    return _machine(tuple(sorted(w.items())), english_only, tuple(vocab))
+    return _machine(tuple(sorted(w.items())), english_only, tuple(vocab), frozenset(allowed))

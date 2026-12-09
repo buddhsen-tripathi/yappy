@@ -123,7 +123,7 @@ struct StatsTests {
         let prefs = try JSONDecoder().decode(Preferences.self, from: Data(#"{"hasOnboarded": true, "theme": "neon"}"#.utf8))
         #expect(prefs.hasOnboarded)
         #expect(prefs.theme == .system)
-        #expect(!prefs.muteWhileDictating && !prefs.showPillAlways && !prefs.showInDock)
+        #expect(!prefs.muteWhileDictating && prefs.showPillAlways && !prefs.showInDock)
         #expect(prefs.shareFocusContext && prefs.keepStats)
         #expect(prefs.sidebarCollapsed)
         let expanded = try JSONDecoder().decode(Preferences.self, from: Data(#"{"sidebarCollapsed": false}"#.utf8))

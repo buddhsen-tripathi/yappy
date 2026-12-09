@@ -38,7 +38,7 @@ const data = [
   <section class="content">
     <div class="container results">
       <div class="card">
-        <h2 class="heading">Speakers it never heard</h2>
+        <h2 class="heading">New speakers from the training sources</h2>
         <table>
           <thead><tr><th>Words wrong</th><th>Base</th><th>Yappy</th></tr></thead>
           <tbody>{heldOut.map(([n, b, y]) => <tr><td>{n}</td><td>{b.toFixed(1)}%</td><td class="better">{y.toFixed(1)}%</td></tr>)}</tbody>

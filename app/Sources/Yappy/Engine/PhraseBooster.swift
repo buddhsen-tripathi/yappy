@@ -26,11 +26,13 @@ struct PhraseBooster: Sendable {
     private let wake: PhraseTrie?
     private let phrases: PhraseTrie?
     private let englishOnly: Bool
+    /// Non-ASCII characters English-only lets through: the letters of the user's other languages.
+    private let allowed: Set<Unicode.Scalar>
     /// Each vocabulary piece as the characters the machines read ("▁" -> space).
     private let pieces: [[Unicode.Scalar]]
 
     /// `nil` when there is nothing to apply.
-    init?(keyterms: [String: Double], vocabulary: [String], englishOnly: Bool) {
+    init?(keyterms: [String: Double], vocabulary: [String], englishOnly: Bool, allowed: Set<Unicode.Scalar> = []) {
         // Boost lower-case and capitalized forms; ASR casing varies.
         var wakeForms: [String: Double] = [:], otherForms: [String: Double] = [:]
         for (term, weight) in keyterms {
@@ -43,6 +45,7 @@ struct PhraseBooster: Sendable {
         wake = wakeForms.isEmpty ? nil : PhraseTrie(wakeForms)
         phrases = otherForms.isEmpty ? nil : PhraseTrie(otherForms)
         self.englishOnly = englishOnly
+        self.allowed = allowed
         guard wake != nil || phrases != nil || englishOnly else { return nil }
         start = State(wake: wake.map { FirstWord(inner: $0.start) }, phrases: phrases?.start)
         pieces = vocabulary.map { Array($0.replacingOccurrences(of: "▁", with: " ").unicodeScalars) }
@@ -72,7 +75,7 @@ struct PhraseBooster: Sendable {
             state.phrases = ns
             weight += w
         }
-        if englishOnly, !ch.isASCII { weight -= Self.nonEnglishPenalty }
+        if englishOnly, !ch.isASCII, !allowed.contains(ch) { weight -= Self.nonEnglishPenalty }
         return weight
     }
 
@@ -170,6 +173,7 @@ enum Keyterms {
     struct Config: Equatable, Sendable {
         var keyterms: [String: Double]
         var englishOnly: Bool
+        var allowed: Set<Unicode.Scalar> = []
     }
 
     static let app: [String: Double] = [

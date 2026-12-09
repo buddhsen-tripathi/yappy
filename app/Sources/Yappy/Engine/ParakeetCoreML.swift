@@ -31,7 +31,7 @@ actor ParakeetCoreML {
     private let one: MLMultiArray
 
     /// Loads all four models (seconds; the first run of a new encoder also compiles it for the Neural Engine).
-    init(bundle: ModelBundle, englishOnly: Bool = true) throws {
+    init(bundle: ModelBundle, englishOnly: Bool = true, allowed: Set<Unicode.Scalar> = []) throws {
         func load(_ model: String, _ units: MLComputeUnits) throws -> MLModel {
             let config = MLModelConfiguration()
             config.computeUnits = units
@@ -45,15 +45,15 @@ actor ParakeetCoreML {
 
         vocabulary = bundle.vocabulary
         booster = PhraseBooster(keyterms: Keyterms.applying(bundle.profile), vocabulary: bundle.vocabulary,
-                                englishOnly: englishOnly)
+                                englishOnly: englishOnly, allowed: allowed)
         audioInput = try .zeros([1, Self.window])
         encoderStep = try .zeros([1, 1024, 1])
         one = try .int32([1], shape: [1])
     }
 
     /// Swaps the boosted phrases (vocabulary, custom commands) without reloading the models.
-    func configure(keyterms: [String: Double], englishOnly: Bool) {
-        booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly)
+    func configure(keyterms: [String: Double], englishOnly: Bool, allowed: Set<Unicode.Scalar> = []) {
+        booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly, allowed: allowed)
     }
 
     /// Runs one short silent clip so the first real dictation doesn't pay for warm-up.

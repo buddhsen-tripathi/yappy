@@ -24,7 +24,7 @@ The weights and the CoreML bundle are on Hugging Face:
 **[Buddhsen/yappy-0.1-beta](https://huggingface.co/Buddhsen/yappy-0.1-beta)**.
 
 ```bash
-hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the app's bundle (446 MB)
+hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the app's bundle (468 MB)
 hf download Buddhsen/yappy-0.1-beta yappy-0.1-beta.nemo --local-dir models    # NeMo weights (2.5 GB)
 ```
 

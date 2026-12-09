@@ -54,8 +54,9 @@ which compared encodings of the base checkpoint:
   - Latency is for offline whole-clip decoding with a Python decoder loop. A Swift loop and streaming
     commits are faster still.
 - **Decoding** (`yappy/boosting.py`), always on in the app:
-  - **English-only guard.** The model is multilingual and sometimes switches language on heavy accents;
-    non-ASCII output is penalized.
+  - **Language guard.** The model is multilingual and sometimes switches language on heavy accents;
+    non-ASCII output is penalized, except the letters of languages the user adds in Settings. The app offers
+    the 13 languages yappy-0.1-beta gets under 15% of words wrong on FLEURS (`results/languages/report.md`).
   - **Phrase boosting.** Applies inside the joint's top-64 candidates only: command phrases +3, and "Yappy"
     +15 for the base model. A fine-tuned bundle's `decoding.json` sets the wake boost to 0: it knows
     "Yappy" on its own, and the boost then only adds phantom "yappy" insertions.

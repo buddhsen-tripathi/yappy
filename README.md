@@ -40,7 +40,7 @@ This repository holds both halves:
 Requirements: macOS 15 or later, Apple Silicon, and 450–600 MB of disk for the model.
 
 ```bash
-hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (446 MB)
+hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (468 MB)
 mkdir -p exports && mv models/coreml/yappy-0.1-beta-coreml exports/
 app/run.sh                    # build, sign and launch (looks for exports/yappy-0.1-beta-coreml)
 app/run.sh --package          # the release .dmg (~5 MB; the app downloads the model on first run). Signed

@@ -3,6 +3,10 @@ import ApplicationServices
 
 /// What the user was looking at when they spoke: the app, its window and any selected text.
 /// Read through the Accessibility API, which needs the Accessibility permission.
+///
+/// Read in two steps, so nothing is read that isn't needed: at key press only the app and the
+/// character before the cursor (for spacing); the window title and selection only once a dictation
+/// turns out to be "Yappy, …" and the user shares them. Password fields and terminals are never read.
 struct FocusContext: Equatable, Sendable {
     var appName: String?
     var bundleID: String?
@@ -10,26 +14,56 @@ struct FocusContext: Equatable, Sendable {
     var selectedText: String?
     /// The character just before the cursor, to decide whether a dictation needs a leading space.
     var characterBeforeCaret: Character?
+    /// The app the snapshot is of, so a later read can check it's still in front.
+    var pid: pid_t?
 
     static let empty = FocusContext()
 
-    /// Snapshot of the frontmost app's focus. Fast and bounded: each AX call times out after 150 ms.
+    /// Their "field" is the whole scrollback: nothing in it is read.
+    static let terminals: Set<String> = [
+        "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty",
+        "org.alacritty", "io.alacritty", "com.mitchellh.ghostty", "co.zeit.hyper", "org.tabby",
+    ]
+
+    /// At key press: the frontmost app and the character before the cursor. Fast and bounded: each AX
+    /// call times out after 150 ms.
     @MainActor
     static func capture() -> FocusContext {
         let app = NSWorkspace.shared.frontmostApplication
-        var context = FocusContext(appName: app?.localizedName, bundleID: app?.bundleIdentifier)
-        guard AXIsProcessTrusted(), let pid = app?.processIdentifier else { return context }
-        let element = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(element, 0.15)
-        if let window: AXUIElement = element.attribute(kAXFocusedWindowAttribute) {
+        var context = FocusContext(appName: app?.localizedName, bundleID: app?.bundleIdentifier, pid: app?.processIdentifier)
+        guard let focused = readableFocusedElement(of: app) else { return context }
+        context.characterBeforeCaret = focused.characterBeforeCaret()
+        return context
+    }
+
+    /// For a "Yappy, …" request the user shares context with: adds the window title and selected
+    /// text, if the same app is still in front.
+    @MainActor
+    func addingWindowAndSelection() -> FocusContext {
+        let app = NSWorkspace.shared.frontmostApplication
+        guard let pid, app?.processIdentifier == pid, let focused = Self.readableFocusedElement(of: app) else { return self }
+        var context = self
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        if let window: AXUIElement = root.attribute(kAXFocusedWindowAttribute) {
             context.windowTitle = window.attribute(kAXTitleAttribute)
         }
-        if let focused: AXUIElement = element.attribute(kAXFocusedUIElementAttribute) {
-            let selected: String? = focused.attribute(kAXSelectedTextAttribute)
-            context.selectedText = selected.flatMap { $0.isEmpty ? nil : $0 }
-            context.characterBeforeCaret = focused.characterBeforeCaret()
-        }
+        let selected: String? = focused.attribute(kAXSelectedTextAttribute)
+        context.selectedText = selected.flatMap { $0.isEmpty ? nil : $0 }
         return context
+    }
+
+    /// The focused element of `app`, unless Yappy may not read it: no permission, a terminal, or a
+    /// password field.
+    @MainActor
+    private static func readableFocusedElement(of app: NSRunningApplication?) -> AXUIElement? {
+        guard AXIsProcessTrusted(), let app, !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        guard let focused: AXUIElement = root.attribute(kAXFocusedUIElementAttribute) else { return nil }
+        AXUIElementSetMessagingTimeout(focused, 0.15)
+        let subrole: String? = focused.attribute(kAXSubroleAttribute)
+        return subrole == kAXSecureTextFieldSubrole ? nil : focused
     }
 
     /// Whether a paste right now would land anywhere.

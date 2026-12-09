@@ -264,9 +264,25 @@ private struct LocalContextSettings: View {
                     }
                 }
             }
-            SettingsGroup(title: "Recognition") {
-                SettingsRow("English only", subtitle: "Keeps the multilingual model from switching scripts mid-sentence on accented speech.") {
-                    Toggle("English only", isOn: $store.prefs.englishOnly).labelsHidden()
+            SettingsGroup(title: "Languages") {
+                SettingsRow("English", subtitle: "Always on. Yappy is tuned for English.") {
+                    Image(systemName: "checkmark").foregroundStyle(Theme.Palette.inkSecondary)
+                }
+                ForEach(store.prefs.languages, id: \.self) { code in
+                    if let language = SpokenLanguage.byCode[code] {
+                        SettingsRow(language.name, subtitle: "Recognized as you speak it, without fine-tuning. Commands stay in English.") {
+                            PillButton("Remove") { store.prefs.languages.removeAll { $0 == code } }
+                        }
+                    }
+                }
+                SettingsRow("Add a language", subtitle: "For the other languages you dictate in. Yappy picks the language as you speak.") {
+                    Menu("Add…") {
+                        ForEach(SpokenLanguage.all.filter { !store.prefs.languages.contains($0.code) }) { language in
+                            Button(language.name) { store.prefs.languages.append(language.code) }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(store.prefs.languages.count == SpokenLanguage.all.count)
                 }
             }
             SettingsGroup(title: "Context") {
@@ -308,6 +324,8 @@ private struct PrivacySettings: View {
     @Environment(HistoryController.self) private var history
     @State private var confirmingClear = false
     @State private var confirmingClearClips = false
+    @State private var confirmingClearCorrections = false
+    @State private var correctionCount = 0
     @State private var clipUsage = (count: 0, bytes: 0)
 
     var body: some View {
@@ -319,7 +337,7 @@ private struct PrivacySettings: View {
                     .foregroundStyle(Theme.Palette.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Everything stays on this Mac").font(Theme.Typography.heading)
-                    Text("Audio is transcribed by the on-device model. Recent clips, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere. Its only connection is downloading the speech model from heyyappy.com, once, when you ask.")
+                    Text("Audio is transcribed by the on-device model. Recent clips and your fixes, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere. Its only connection is downloading the speech model from heyyappy.com, once, when you ask.")
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -362,8 +380,12 @@ private struct PrivacySettings: View {
                 SettingsRow("Preferences", subtitle: "Vocabulary, commands and settings, as JSON.") {
                     PillButton("Show in Finder") { reveal(store.url.path(percentEncoded: false)) }
                 }
-                SettingsRow("Corrections", subtitle: "What was heard and what you meant, with its clip, as JSON lines.") {
-                    PillButton("Show in Finder") { reveal(history.learner.logURL.path(percentEncoded: false)) }
+                SettingsRow("Corrections", subtitle: correctionCount == 0 ? "No fixes saved." : "\(correctionCount.counted("fix", "fixes")): each dictation before and after you fixed it, in corrections.jsonl.") {
+                    HStack(spacing: Theme.Spacing.s) {
+                        PillButton("Show in Finder") { reveal(history.learner.logURL.path(percentEncoded: false)) }
+                        PillButton("Clear…", kind: .destructive) { confirmingClearCorrections = true }
+                            .disabled(correctionCount == 0)
+                    }
                 }
             }
         }
@@ -381,7 +403,18 @@ private struct PrivacySettings: View {
         } message: {
             Text("Recent dictations stay in your history but can no longer be played.")
         }
-        .onAppear(perform: refreshClips)
+        .confirmationDialog("Delete all saved fixes?", isPresented: $confirmingClearCorrections) {
+            Button("Delete Fixes", role: .destructive) {
+                history.learner.clearLog()
+                correctionCount = 0
+            }
+        } message: {
+            Text("Words already learned stay in your vocabulary.")
+        }
+        .onAppear {
+            refreshClips()
+            correctionCount = history.learner.loggedCount
+        }
         .onChange(of: store.prefs.keepClips) { refreshClips() }
     }
 

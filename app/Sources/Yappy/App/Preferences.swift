@@ -59,7 +59,7 @@ struct Preferences: Codable, Equatable, Sendable {
     var muteWhileDictating = false
     var theme = AppTheme.system
     /// Keep a dormant pill on screen while idle.
-    var showPillAlways = false
+    var showPillAlways = true
     /// Where the user dragged the pill, relative to the screen; nil is bottom centre.
     var pillPosition: PillPosition?
     /// Stay in the Dock and ⌘-Tab even with no window open.
@@ -74,7 +74,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var keepClips = true
     /// Learn a term when a dictation is corrected right after it lands.
     var learnFromEdits = true
-    var englishOnly = true
+    /// Languages the user speaks besides English (`SpokenLanguage` codes). English is always on.
+    var languages: [String] = []
     /// A model bundle folder chosen in Settings; nil uses the built-in search order.
     var modelPath: String?
     var vocabulary: [VocabularyTerm] = []
@@ -102,7 +103,12 @@ struct Preferences: Codable, Equatable, Sendable {
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         keepClips = try c.decodeIfPresent(Bool.self, forKey: .keepClips) ?? d.keepClips
         learnFromEdits = try c.decodeIfPresent(Bool.self, forKey: .learnFromEdits) ?? d.learnFromEdits
-        englishOnly = try c.decodeIfPresent(Bool.self, forKey: .englishOnly) ?? d.englishOnly
+        if let codes = try c.decodeIfPresent([String].self, forKey: .languages) {
+            languages = codes.filter { SpokenLanguage.byCode[$0] != nil }
+        } else if let legacy = try decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .englishOnly),
+                  !legacy {
+            languages = SpokenLanguage.all.map(\.code)  // "English only" was off: every offered language stays allowed
+        }
         modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath)
         vocabulary = try c.decodeIfPresent([VocabularyTerm].self, forKey: .vocabulary) ?? d.vocabulary
         boostStrength = (try? c.decodeIfPresent(BoostStrength.self, forKey: .boostStrength)) ?? d.boostStrength
@@ -123,6 +129,13 @@ struct Preferences: Codable, Equatable, Sendable {
         tapForHandsFree
             ? "Hold \(hotkey.label) and speak, or tap it for hands-free."
             : "Hold \(hotkey.label) and speak. Quick taps are ignored."
+    }
+
+    private enum LegacyKeys: String, CodingKey { case englishOnly }
+
+    /// The booster for a bundle: boosted phrases, and the letters of the languages the user speaks.
+    func boostConfig(for profile: DecodingProfile?) -> Keyterms.Config {
+        Keyterms.Config(keyterms: keyterms(for: profile), englishOnly: true, allowed: SpokenLanguage.allowed(languages))
     }
 
     /// What the speech engine boosts: enabled vocabulary plus enabled command phrases.

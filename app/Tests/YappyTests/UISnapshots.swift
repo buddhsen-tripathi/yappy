@@ -137,9 +137,14 @@ struct UISnapshots {
             ("transcribing", [.listening, .transcribing], false, said),
             ("badge", [.listening, .transcribing, .acting(ActionBadge(symbol: "return", label: "Enter"))], false, ""),
             ("error", [.error("Microphone access needed")], false, ""),
+            ("undo", [.listening, .transcribing, .acting(ActionBadge(symbol: "pencil.line", label: "Fixed", canUndo: true))],
+             false, ""),
+            ("thinking", [.listening, .transcribing, .answering], false, ""),
+            ("answer", [.listening, .transcribing, .answering], false,
+             "Fifteen percent of 240 is 36. Add it to the bill and you pay 276 in total, or split two ways, 138 each."),
         ]
         for (name, phases, handsFree, text) in cases {
-            try shoot("notch-\(name)", size: NSSize(width: 640, height: 140), { w in
+            try shoot("notch-\(name)", size: NSSize(width: 640, height: 200), { w in
                 let layout = NotchLayout()
                 layout.notch = notch
                 return ZStack(alignment: .top) {
@@ -155,18 +160,12 @@ struct UISnapshots {
             }, setup: { w in
                 for phase in phases { _ = w.state.transition(to: phase) }
                 w.state.isHandsFree = handsFree
-                w.state.liveText = text
+                if phases.last == .answering {
+                    w.state.answer = Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
+                } else {
+                    w.state.liveText = text
+                }
             })
         }
-    }
-
-    @Test func answerCard() throws {
-        try shoot("answer", size: NSSize(width: 480, height: 360), { w in AnswerHUDView(state: w.state, onClose: {}) },
-                  setup: { w in
-                      _ = w.state.transition(to: .listening)
-                      _ = w.state.transition(to: .transcribing)
-                      _ = w.state.transition(to: .answering(AnswerCard(intent: .ask, query: "what did Maria say about the deadline",
-                                                                       context: FocusContext.empty)))
-                  })
     }
 }

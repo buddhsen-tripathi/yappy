@@ -9,7 +9,8 @@ final class AppState {
         case listening
         case transcribing
         case acting(ActionBadge)
-        case answering(AnswerCard)
+        /// A spoken question's answer in the notch; the words are in `answer`.
+        case answering
         case error(String)
 
         var isBusy: Bool { self == .listening || self == .transcribing }
@@ -62,6 +63,8 @@ final class AppState {
 
     /// Words decoded so far in this dictation, phrase by phrase, before any formatting.
     var liveText = ""
+    /// The answer being shown (or streamed) while `phase` is `.answering`.
+    var answer = Answer()
     /// Listening hands-free (toggle mode): the pill shows how to finish.
     var isHandsFree = false
     /// A shortcut recorder is listening for keys: push-to-talk stands down.
@@ -96,6 +99,7 @@ final class AppState {
         case (.idle, .listening), (.acting, .listening), (.answering, .listening), (.error, .listening): true
         case (.listening, .transcribing): true
         case (.transcribing, .acting), (.transcribing, .answering): true
+        case (.acting, .acting): true  // a click on Undo confirms with a new badge
         default: false
         }
     }
@@ -140,6 +144,8 @@ final class AppState {
 struct ActionBadge: Equatable, Sendable {
     let symbol: String  // SF Symbol
     let label: String
+    /// A click takes it back (a correction Yappy made to the last dictation).
+    var canUndo = false
 
     init(_ action: CommandAction) {
         switch action.kind {
@@ -161,21 +167,24 @@ struct ActionBadge: Equatable, Sendable {
         case .deleteLast: (symbol, label) = ("delete.backward", "Scratched")
         case .undo: (symbol, label) = ("arrow.uturn.backward", "Undo")
         case .custom: (symbol, label) = ("sparkle", "Command")
+        case .send: (symbol, label) = ("paperplane.fill", "Sent")
+        case .fix: (symbol, label) = ("pencil.line", "Fixed")
         case .search: (symbol, label) = ("magnifyingglass", "Search")
         case .ask: (symbol, label) = ("sparkles", "Ask")
         case .rewrite: (symbol, label) = ("wand.and.stars", "Rewrite")
         }
     }
 
-    init(symbol: String, label: String) {
+    init(symbol: String, label: String, canUndo: Bool = false) {
         self.symbol = symbol
         self.label = label
+        self.canUndo = canUndo
     }
 }
 
-/// What the assistant card shows for a "Yappy ..." command.
-struct AnswerCard: Equatable, Sendable {
-    let intent: CommandKind
-    let query: String
-    let context: FocusContext
+/// A question asked out loud ("Yappy, what's 15% of 240?") and the on-device model's answer.
+struct Answer: Equatable, Sendable {
+    var question = ""
+    var text = ""
+    var isDone = false
 }

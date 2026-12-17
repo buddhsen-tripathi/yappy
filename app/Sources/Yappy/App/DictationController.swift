@@ -41,6 +41,32 @@ final class DictationController {
     private var stopOnRelease = false
     /// Between the key coming up and capture stopping (the tail wait).
     private var isCommitting = false
+    /// The last plain dictation, while a spoken correction can still change it.
+    private struct Typed {
+        let inserted: String  // exactly what was pasted, leading space included
+        let pid: pid_t?
+        let at: ContinuousClock.Instant
+        let dictation: UUID
+    }
+    private var lastTyped: Typed?
+    /// Whether the user touched the keyboard or mouse since `lastTyped` went in, as of the key press.
+    private var quietSinceTyped = false
+    /// A change Yappy made to the field, while its badge shows: a click puts the old text back.
+    private struct Undo {
+        let current: String
+        let original: String
+        let pid: pid_t?
+        /// The on-device model guessed it ("make that Thursday"), rather than the user spelling it out.
+        let guessed: Bool
+        let bundleID: String?
+        /// The history row to put back; nil when the app's own ⌘Z undoes it (a rewritten selection).
+        let dictation: UUID?
+    }
+    private var pendingUndo: Undo?
+    /// Guessed corrections the user took back, per app. After two, Yappy stops guessing there.
+    private var undoneGuesses: [String: Int] = [:]
+    private var answerTask: Task<Void, Never>?
+    static let undoBadgeDuration: Duration = .seconds(4)
     private var applied: Preferences?
     private var boostConfig: Keyterms.Config?
     private var loadGeneration = 0
@@ -234,21 +260,25 @@ final class DictationController {
 
     private func escapePressed() {
         if state.isHandsFree { cancel() }
+        if state.phase == .answering { dismissAnswer() }
     }
 
     /// A click on the pill does what a tap of the key does: start hands-free listening, or finish
-    /// it; a badge or an error is dismissed. The pill never takes focus, so the text still lands in
-    /// the app the user was in.
+    /// it; a badge with Undo takes the change back; any other badge, an error or an answer is
+    /// dismissed. The pill never takes focus, so the text still lands in the app the user was in.
     func pillClicked() {
         switch state.phase {
         case .idle:
             begin()
             if state.phase == .listening { state.isHandsFree = true }
         case .listening: commit()
+        case .acting(let badge) where badge.canUndo && pendingUndo != nil:
+            undoLastChange()
         case .acting, .error:
             dismissTask?.cancel()
             state.transition(to: .idle)
-        case .transcribing, .answering: break
+        case .answering: dismissAnswer()
+        case .transcribing: break
         }
     }
 
@@ -270,14 +300,28 @@ final class DictationController {
             return
         }
         dismissTask?.cancel()
+        answerTask?.cancel()
+        pendingUndo = nil
         let pressed = ContinuousClock.now
         // Which app is in front, before anything of ours can move focus. The field itself is read in
         // the background, so the microphone and the pill never wait on a slow app.
         focus = FocusContext.frontmost()
         let snapshot = focus
+        // Right after a dictation into this app, this one may correct it: read enough of the field to
+        // check that dictation is still before the cursor, and wake the on-device model.
+        let followable = lastTyped.flatMap { typed in
+            ContinuousClock.now - typed.at < FollowUp.window && typed.pid == snapshot.pid ? typed : nil
+        }
+        if let followable {
+            quietSinceTyped = Self.secondsSinceInput() >= (ContinuousClock.now - followable.at) / .seconds(1) - 0.5
+            if LocalModel.isAvailable { LocalModel.prewarm() }
+        } else {
+            lastTyped = nil
+        }
+        let readLength = followable.map { $0.inserted.utf16.count + 1 } ?? 1
         focusTask = Task.detached(priority: .userInitiated) {
             let read = ContinuousClock.now
-            let context = snapshot.addingCaret()
+            let context = snapshot.addingCaret(length: readLength)
             Log.dictation.info("field read in \((ContinuousClock.now - read) / .milliseconds(1), format: .fixed(precision: 0)) ms")
             return context
         }
@@ -350,8 +394,14 @@ final class DictationController {
                     decode after release \((decoded - stopped) / .milliseconds(1), format: .fixed(precision: 0)) ms
                     """)
                 if let focusTask { self.focus = await focusTask.value }
-                let parsed = router.route(transcript, audio: audio)
-                perform(parsed, committedIn: stopped, audio: audio)
+                let routed = router.route(transcript, audio: audio)
+                let parsed = IntentLayer.resolve(routed, context: IntentContext(app: AppProfile.of(bundleID: focus.bundleID),
+                                                                              bundleID: focus.bundleID))
+                if let change = await followUpChange(for: parsed) {
+                    applyChange(change, parsed: parsed, committedIn: stopped, audio: audio)
+                } else {
+                    perform(parsed, committedIn: stopped, audio: audio)
+                }
             } catch {
                 show(error: error.localizedDescription)
             }
@@ -394,11 +444,22 @@ final class DictationController {
         @discardableResult func record() -> UUID {
             self.record(parsed, ms: Self.milliseconds(from: started, to: landed ?? .now), audio: audio)
         }
+        let typed = lastTyped
+        lastTyped = nil  // anything but plain dictation ends the chance to correct the one before
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
-            let context = store.prefs.shareFocusContext ? focus.addingWindowAndSelection() : focus
-            state.transition(to: .answering(AnswerCard(intent: assistant.kind, query: assistant.arg, context: context)))
+            switch assistant.kind {
+            case .ask: ask(assistant.arg)
+            case .search: search(assistant.arg)
+            default: rewrite(instruction: assistant.arg, lastTyped: typed)
+            }
             return
+        }
+        // "Undo" right after a correction Yappy made puts the old text back, rather than ⌘Z in the app.
+        if parsed.text.isEmpty, parsed.actions.map(\.kind) == [.undo], let undo = pendingUndo,
+           undo.pid == focus.pid {
+            record()
+            return undoLastChange()
         }
         guard !parsed.text.isEmpty || parsed.isCommand else {
             state.transition(to: .idle)  // nothing heard
@@ -420,9 +481,13 @@ final class DictationController {
         }
         // Plain dictation into a readable field: look again shortly in case the user fixes a word.
         let watched = parsed.actions.isEmpty && store.prefs.learnFromEdits ? EditLearner.captureTarget() : nil
+        let inserted = parsed.text.isEmpty ? "" : spaced(parsed.text)
         run(parsed, beforeOpen: { landed = landed ?? .now })
         let id = record()
         if let watched { learner.watch(watched, inserted: parsed.text, dictation: id) }
+        if parsed.actions.isEmpty {
+            lastTyped = Typed(inserted: inserted, pid: focus.pid, at: .now, dictation: id)
+        }
         if let last = parsed.actions.last {
             state.transition(to: .acting(badge(for: last)))
             dismiss(after: Self.badgeDuration)
@@ -464,7 +529,14 @@ final class DictationController {
                     beforeOpen()
                     Self.open(target)
                 }
-            case .search, .ask, .rewrite: break  // the assistant card
+            case .send:
+                flush()
+                switch SendKey(rawValue: action.arg) ?? .enter {
+                case .enter: injector.press(.enter)
+                case .commandEnter: injector.press(.enter, flags: .maskCommand)
+                case .commandShiftD: injector.press(KeyCombo(keyCode: 2, modifiers: CGEventFlags([.maskCommand, .maskShift]).rawValue, display: "⇧⌘D"))
+                }
+            case .search, .ask, .rewrite, .fix: break  // handled before typing
             }
         }
         flush()
@@ -529,7 +601,7 @@ final class DictationController {
     private func record(_ parsed: ParsedUtterance, ms: Int, audio: [Float]) -> UUID {
         let audioSeconds = Double(audio.count) / Double(AudioSpec.sampleRate)
         let summary = parsed.actions.map { a in
-            if a.kind.isAssistant { return "\(ActionBadge(a).label): \(a.arg)" }
+            if a.kind.isAssistant || a.kind == .fix { return "\(ActionBadge(a).label): \(a.arg)" }
             return "↳ \(customCommand(a)?.phrase ?? ActionBadge(a).label)"
         }
         let text = ([parsed.text].filter { !$0.isEmpty } + summary).joined(separator: " · ")
@@ -550,10 +622,222 @@ final class DictationController {
         return id
     }
 
+    // MARK: Follow-ups: changing the last dictation by voice
+
+    private struct Change {
+        let typed: Typed
+        let replacement: String  // what `typed.inserted` becomes, leading space included
+        let summary: CommandAction  // for history: "Fixed: Tuesday → Thursday"
+        let badge: ActionBadge
+        let guessed: Bool
+    }
+
+    /// A dictation that changes the one before instead of adding to it, and what the field becomes.
+    private func followUpChange(for parsed: ParsedUtterance) async -> Change? {
+        guard parsed.actions.isEmpty, !parsed.text.isEmpty, let typed = lastTyped, typed.pid == focus.pid,
+              let kind = FollowUp.parse(parsed.text), stillBeforeCaret(typed) else { return nil }
+        let previous = typed.inserted
+        let fixed = ActionBadge(symbol: "pencil.line", label: "Fixed", canUndo: true)
+        switch kind {
+        case .replace(let old, let new):
+            guard let result = FollowUp.apply(old: old, new: new, to: previous) else { return nil }
+            return Change(typed: typed, replacement: result, summary: CommandAction(.fix, "\(old) → \(new)"),
+                          badge: fixed, guessed: false)
+        case .ask(let said):
+            guard LocalModel.isAvailable, undoneGuesses[focus.bundleID ?? "", default: 0] < 2,
+                  let guess = await LocalModel.fix(previous: previous.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                   correction: said),
+                  let result = FollowUp.accept(old: guess.old, new: guess.new, correction: said, previous: previous)
+            else { return nil }
+            return Change(typed: typed, replacement: result, summary: CommandAction(.fix, "\(guess.old) → \(guess.new)"),
+                          badge: fixed, guessed: true)
+        case .rewrite(let instruction):
+            guard LocalModel.isAvailable,
+                  let result = await LocalModel.rewrite(previous.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                        instruction: instruction) else { return nil }
+            return Change(typed: typed, replacement: Self.leadingSpace(of: previous) + result,
+                          summary: CommandAction(.rewrite, instruction),
+                          badge: ActionBadge(symbol: "wand.and.stars", label: "Rewritten", canUndo: true), guessed: true)
+        }
+    }
+
+    /// The last dictation is still the text just before the cursor: the field says so, or, where it
+    /// can't be read, nothing was typed or clicked since.
+    private func stillBeforeCaret(_ typed: Typed) -> Bool {
+        if let before = focus.textBeforeCaret {
+            return Self.squashed(before).hasSuffix(Self.squashed(typed.inserted).trimmingCharacters(in: .whitespaces))
+        }
+        return quietSinceTyped
+    }
+
+    /// Apps normalise pasted spacing (non-breaking spaces, runs of spaces): compare without it.
+    private nonisolated static func squashed(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{00A0}", with: " ")
+            .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+    }
+
+    private nonisolated static func leadingSpace(of text: String) -> String {
+        String(text.prefix { $0.isWhitespace })
+    }
+
+    /// Seconds since the last key press or click anywhere (ours included).
+    private nonisolated static func secondsSinceInput() -> Double {
+        [CGEventType.keyDown, .leftMouseDown, .rightMouseDown]
+            .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
+            .min() ?? .infinity
+    }
+
+    private func applyChange(_ change: Change, parsed: ParsedUtterance, committedIn started: ContinuousClock.Instant,
+                             audio: [Float]) {
+        guard injector.canPost else {
+            record(parsed, ms: Self.milliseconds(from: started, to: .now), audio: audio)
+            return missingAccessibility(parsed)
+        }
+        retype(change.typed, as: change.replacement, badge: change.badge, guessed: change.guessed)
+        record(ParsedUtterance(text: "", actions: [change.summary]), ms: Self.milliseconds(from: started, to: .now),
+               audio: audio)
+        Log.dictation.info("follow-up \(change.guessed ? "guessed" : "spelled out", privacy: .public)")
+    }
+
+    /// Swaps the last dictation in the field for `replacement`, with a badge whose click puts it back.
+    private func retype(_ typed: Typed, as replacement: String, badge: ActionBadge, guessed: Bool) {
+        injector.replace(typed.inserted, with: replacement)
+        state.correctDictation(typed.dictation, to: replacement.trimmingCharacters(in: .whitespacesAndNewlines))
+        lastTyped = Typed(inserted: replacement, pid: typed.pid, at: .now, dictation: typed.dictation)
+        pendingUndo = Undo(current: replacement, original: typed.inserted, pid: typed.pid, guessed: guessed,
+                           bundleID: focus.bundleID, dictation: typed.dictation)
+        state.transition(to: .acting(badge))
+        dismiss(after: Self.undoBadgeDuration)
+    }
+
+    /// Takes back the change Yappy just made, and learns from it: two guesses taken back in an app and
+    /// Yappy stops guessing there.
+    private func undoLastChange() {
+        guard let undo = pendingUndo else { return }
+        pendingUndo = nil
+        dismissTask?.cancel()
+        guard undo.pid == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == undo.pid else {
+            return show(error: "Go back to that app to undo")
+        }
+        if let dictation = undo.dictation {
+            injector.replace(undo.current, with: undo.original)
+            state.correctDictation(dictation, to: undo.original.trimmingCharacters(in: .whitespacesAndNewlines))
+            lastTyped = Typed(inserted: undo.original, pid: undo.pid, at: .now, dictation: dictation)
+        } else {
+            injector.undo()
+        }
+        if undo.guessed, let app = undo.bundleID {
+            undoneGuesses[app, default: 0] += 1
+            Log.dictation.info("a guessed change was undone (\(self.undoneGuesses[app] ?? 0) in this app)")
+        }
+        state.transition(to: .acting(ActionBadge(symbol: "arrow.uturn.backward", label: "Put back")))
+        dismiss(after: Self.badgeDuration)
+    }
+
+    // MARK: Assistant: "Yappy, …"
+
+    /// Answers a spoken question in the notch with the on-device model, streaming as it writes.
+    private func ask(_ question: String) {
+        guard LocalModel.isAvailable else { return show(error: LocalModel.unavailableReason) }
+        let context = store.prefs.shareFocusContext ? focus.addingWindowAndSelection() : nil
+        var question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if question.isEmpty || ["this", "this.", "that"].contains(question.lowercased()) {
+            guard context?.selectedText != nil else { return show(error: "Select something, then ask") }
+            question = "Explain the selected text."
+        }
+        state.answer = Answer(question: question.capitalizingFirst)
+        state.transition(to: .answering)
+        let described = Self.describe(context)
+        answerTask = Task { [weak self] in
+            do {
+                for try await text in LocalModel.answer(question, context: described) {
+                    guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
+                    self.state.answer.text = text
+                }
+                guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
+                self.state.answer.isDone = true
+                self.dismiss(after: Self.readingTime(self.state.answer.text))
+            } catch {
+                guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
+                Log.dictation.error("answer failed: \(error.localizedDescription, privacy: .public)")
+                self.show(error: (error as? LocalModelError)?.errorDescription ?? "Couldn't answer that")
+            }
+        }
+    }
+
+    /// Long enough to read the answer: about 200 words a minute, at least 5 s.
+    nonisolated static func readingTime(_ text: String) -> Duration {
+        .seconds(min(30, 5 + Double(text.count) / 18))
+    }
+
+    /// What the model may know about the screen: only what the user chose to share.
+    private nonisolated static func describe(_ context: FocusContext?) -> String? {
+        guard let context else { return nil }
+        let parts = [context.appName.map { "App: \($0)" }, context.windowTitle.map { "Window: \($0)" },
+                     context.selectedText.map { "Selected text: \($0.prefix(4000))" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    /// Opens a web search in the browser; "search this" searches the selection.
+    private func search(_ query: String) {
+        var query = query.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if query.isEmpty || ["this", "that"].contains(query.lowercased()) {
+            guard store.prefs.shareFocusContext else { return show(error: "Turn on sharing the selection in Settings") }
+            guard let selected = focus.addingWindowAndSelection().selectedText?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !selected.isEmpty
+            else { return show(error: "Select something, then search") }
+            query = String(selected.prefix(300))
+        }
+        guard let url = Self.searchURL(query) else { return }
+        NSWorkspace.shared.open(url)
+        state.transition(to: .acting(ActionBadge(symbol: "magnifyingglass", label: "Searching the web")))
+        dismiss(after: Self.badgeDuration)
+    }
+
+    nonisolated static func searchURL(_ query: String) -> URL? {
+        var components = URLComponents(string: "https://www.google.com/search")
+        components?.queryItems = [URLQueryItem(name: "q", value: query)]
+        return components?.url
+    }
+
+    /// "Yappy, make it more formal": rewrites the selection, or else the dictation just typed.
+    private func rewrite(instruction: String, lastTyped typed: Typed?) {
+        guard LocalModel.isAvailable else { return show(error: LocalModel.unavailableReason) }
+        let selection = store.prefs.shareFocusContext ? focus.addingWindowAndSelection().selectedText : nil
+        let target = selection == nil ? typed.flatMap { stillBeforeCaret($0) ? $0 : nil } : nil
+        guard let source = selection ?? target?.inserted.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return show(error: "Select the text to rewrite")
+        }
+        let pid = focus.pid
+        // The phase stays .transcribing (the shimmer) while the model writes.
+        Task { [weak self] in
+            let result = await LocalModel.rewrite(source, instruction: instruction)
+            guard let self, self.state.phase == .transcribing else { return }
+            guard let result else { return self.show(error: "Couldn't rewrite that") }
+            let badge = ActionBadge(symbol: "wand.and.stars", label: "Rewritten", canUndo: true)
+            if let target {
+                self.retype(target, as: Self.leadingSpace(of: target.inserted) + result, badge: badge, guessed: true)
+            } else if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                self.injector.insert(result)  // replaces the selection
+                self.pendingUndo = Undo(current: result, original: source, pid: pid, guessed: true,
+                                        bundleID: self.focus.bundleID, dictation: nil)
+                self.state.transition(to: .acting(badge))
+                self.dismiss(after: Self.undoBadgeDuration)
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(result, forType: .string)
+                self.state.transition(to: .acting(Self.copiedBadge))
+                self.dismiss(after: Self.badgeDuration)
+            }
+        }
+    }
+
     // MARK: Transient states
 
     func dismissAnswer() {
-        if case .answering = state.phase { state.transition(to: .idle) }
+        answerTask?.cancel()
+        answerTask = nil
+        if state.phase == .answering { state.transition(to: .idle) }
     }
 
     private func show(error message: String) {
@@ -582,6 +866,7 @@ final class DictationController {
             guard !Task.isCancelled, let self else { return }
             switch self.state.phase {
             case .acting, .error: self.state.transition(to: .idle)
+            case .answering: self.dismissAnswer()
             default: break
             }
         }

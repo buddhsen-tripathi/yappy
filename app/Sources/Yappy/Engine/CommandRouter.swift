@@ -10,6 +10,8 @@ enum CommandKind: String, Sendable, Codable {
     case ask  // arg: question for the local model
     case rewrite  // arg: instruction ("make it formal", ...)
     case custom  // arg: a `CustomCommand` id (app only, not in commands.py)
+    case send  // arg: a `SendKey`; from the intent layer, not the router
+    case fix  // arg: "old → new"; a spoken correction to the last dictation (app only)
 
     /// Commands handled by the assistant card rather than by typing.
     var isAssistant: Bool { self == .search || self == .ask || self == .rewrite }

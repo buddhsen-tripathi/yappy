@@ -25,4 +25,14 @@ struct NotchIslandTests {
         #expect(words.height > notch.height && words.width >= hold.width)
         #expect(free.height > notch.height)  // room for how to finish
     }
+
+    @Test func answersGrowWithTheirTextUpToALimit() {
+        let notch = NotchMetrics(width: 186, height: 32)
+        let short = IslandMode.answer(question: "q", text: "Yes.", isDone: true).size(around: notch)
+        let long = IslandMode.answer(question: "q", text: String(repeating: "word ", count: 60), isDone: true).size(around: notch)
+        let huge = IslandMode.answer(question: "q", text: String(repeating: "word ", count: 600), isDone: true).size(around: notch)
+        #expect(long.height > short.height)
+        #expect(huge.height >= long.height)
+        #expect(huge.height <= NotchIslandController.canvas.height)
+    }
 }

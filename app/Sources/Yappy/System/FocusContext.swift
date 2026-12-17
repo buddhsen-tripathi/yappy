@@ -4,16 +4,19 @@ import ApplicationServices
 /// What the user was looking at when they spoke: the app, its window and any selected text.
 /// Read through the Accessibility API, which needs the Accessibility permission.
 ///
-/// Read in two steps, so nothing is read that isn't needed: at key press only the app and the
-/// character before the cursor (for spacing); the window title and selection only once a dictation
-/// turns out to be "Yappy, …" and the user shares them. Password fields and terminals are never read.
+/// Read in steps, so nothing is read that isn't needed: at key press only the app and the character
+/// before the cursor (for spacing), or, within seconds of a dictation into the same app, as many
+/// characters as that dictation typed (to check a spoken correction still applies to it); the window
+/// title and selection only once a dictation turns out to be "Yappy, …" and the user shares them.
+/// Password fields and terminals are never read.
 struct FocusContext: Equatable, Sendable {
     var appName: String?
     var bundleID: String?
     var windowTitle: String?
     var selectedText: String?
-    /// The character just before the cursor, to decide whether a dictation needs a leading space.
-    var characterBeforeCaret: Character?
+    /// The text just before the cursor, usually one character: whether a dictation needs a leading space.
+    var textBeforeCaret: String?
+    var characterBeforeCaret: Character? { textBeforeCaret?.last }
     /// The app the snapshot is of, so a later read can check it's still in front.
     var pid: pid_t?
 
@@ -32,12 +35,12 @@ struct FocusContext: Equatable, Sendable {
         return FocusContext(appName: app?.localizedName, bundleID: app?.bundleIdentifier, pid: app?.processIdentifier)
     }
 
-    /// Adds the character before the cursor. Runs off the main thread while the user talks: each AX
-    /// call can wait up to 150 ms, and Chromium-based apps are slow to answer the first one.
-    func addingCaret() -> FocusContext {
+    /// Adds up to `length` characters before the cursor. Runs off the main thread while the user talks:
+    /// each AX call can wait up to 150 ms, and Chromium-based apps are slow to answer the first one.
+    func addingCaret(length: Int = 1) -> FocusContext {
         guard let pid, let focused = Self.readableFocusedElement(pid: pid, bundleID: bundleID) else { return self }
         var context = self
-        context.characterBeforeCaret = focused.characterBeforeCaret()
+        context.textBeforeCaret = focused.textBeforeCaret(length: max(1, length))
         return context
     }
 
@@ -111,16 +114,17 @@ private extension AXUIElement {
         return value as? T
     }
 
-    func characterBeforeCaret() -> Character? {
+    func textBeforeCaret(length: Int) -> String? {
         guard let rangeValue: AXValue = attribute(kAXSelectedTextRangeAttribute) else { return nil }
         var range = CFRange()
         guard AXValueGetValue(rangeValue, .cfRange, &range), range.location > 0 else { return nil }
-        var previous = CFRange(location: range.location - 1, length: 1)
+        let count = min(length, range.location)
+        var previous = CFRange(location: range.location - count, length: count)
         guard let query = AXValueCreate(.cfRange, &previous) else { return nil }
         var value: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
             self, kAXStringForRangeParameterizedAttribute as CFString, query, &value) == .success,
             let text = value as? String else { return nil }
-        return text.last
+        return text
     }
 }

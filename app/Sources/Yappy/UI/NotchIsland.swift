@@ -24,8 +24,9 @@ struct NotchMetrics: Equatable, Sendable {
 }
 
 /// Yappy in the notch: black wings grow out of the camera notch while it listens, and it drops down
-/// for the live transcript and for what happened. At rest it's the notch itself. On a screen with no
-/// notch the floating pill does this job instead.
+/// for the live transcript, for what happened, and for answers. At rest it's the notch itself. On a
+/// screen with no notch the floating pill does this job, except answers: the island hangs from the
+/// middle of the menu bar for those.
 @MainActor
 final class NotchIslandController {
     private let panel: NSPanel
@@ -56,11 +57,19 @@ final class NotchIslandController {
 
     /// The built-in screen with a notch, when the user wants the notch and is working on that screen.
     static func activeScreen(prefs: Preferences) -> NSScreen? {
-        guard prefs.useNotch else { return nil }
-        let mouse = NSEvent.mouseLocation
-        let current = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-        guard let current, NotchMetrics.of(current) != nil else { return nil }
+        guard prefs.useNotch, let current = mouseScreen, NotchMetrics.of(current) != nil else { return nil }
         return current
+    }
+
+    /// The screen the mouse is on: where the user's attention is.
+    static var mouseScreen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+
+    /// No notch: a zero-width one the height of the menu bar, so the island hangs from its middle.
+    static func menuBarStub(_ screen: NSScreen) -> NotchMetrics {
+        NotchMetrics(width: 0, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
     }
 
     private func observe() {
@@ -76,14 +85,21 @@ final class NotchIslandController {
 
     private func update(for phase: AppState.Phase) {
         defer { lastPhase = phase }
-        let starting = phase == .listening && lastPhase != .listening
+        let answering = phase == .answering
+        let starting = (phase == .listening && lastPhase != .listening) || (answering && lastPhase != .answering)
         guard starting || !panel.isVisible else { return }
-        guard let screen = Self.activeScreen(prefs: store.prefs), let notch = NotchMetrics.of(screen) else {
+        let screen: NSScreen
+        if let active = Self.activeScreen(prefs: store.prefs), let notch = NotchMetrics.of(active) {
+            screen = active
+            layout.notch = notch
+        } else if answering, let current = Self.mouseScreen {
+            screen = current
+            layout.notch = NotchMetrics.of(current) ?? Self.menuBarStub(current)
+        } else {
             layout.notch = nil
             panel.orderOut(nil)
             return
         }
-        layout.notch = notch
         let frame = screen.frame
         panel.setFrameOrigin(NSPoint(x: frame.midX - Self.canvas.width / 2, y: frame.maxY - Self.canvas.height))
         panel.orderFrontRegardless()
@@ -108,15 +124,19 @@ enum IslandMode: Equatable {
     case rest
     case listening(handsFree: Bool, text: String)
     case transcribing(text: String)
-    case badge(symbol: String, label: String, isError: Bool)
+    case badge(symbol: String, label: String, isError: Bool, canUndo: Bool)
+    case answer(question: String, text: String, isDone: Bool)
 
-    init(phase: AppState.Phase, handsFree: Bool, liveText: String) {
+    init(phase: AppState.Phase, handsFree: Bool, liveText: String, answer: Answer = Answer()) {
         switch phase {
         case .listening: self = .listening(handsFree: handsFree, text: liveText)
         case .transcribing: self = .transcribing(text: liveText)
-        case .acting(let badge): self = .badge(symbol: badge.symbol, label: badge.label, isError: false)
-        case .error(let message): self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true)
-        case .idle, .answering: self = .rest
+        case .acting(let badge):
+            self = .badge(symbol: badge.symbol, label: badge.label, isError: false, canUndo: badge.canUndo)
+        case .error(let message):
+            self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true, canUndo: false)
+        case .answering: self = .answer(question: answer.question, text: answer.text, isDone: answer.isDone)
+        case .idle: self = .rest
         }
     }
 
@@ -140,6 +160,10 @@ enum IslandMode: Equatable {
         case .listening(let handsFree, let text): return !text.isEmpty ? drop : handsFree ? line : wings
         case .transcribing(let text): return text.isEmpty ? wings : drop
         case .badge: return line
+        case .answer(_, let text, _):
+            let lines = min(IslandMetrics.answerLines, max(1, Int((Double(text.count) / IslandMetrics.charactersPerLine).rounded(.up))))
+            return CGSize(width: max(wings.width, IslandMetrics.dropWidth),
+                          height: notch.height + IslandMetrics.questionHeight + CGFloat(lines) * IslandMetrics.answerLineHeight + 18)
         }
     }
 }
@@ -152,6 +176,12 @@ enum IslandMetrics {
     static let badgeHeight: CGFloat = 34
     static let earRadius: CGFloat = 8
     static let bottomRadius: CGFloat = 18
+    /// An answer shows up to this many lines; the island grows with it.
+    static let answerLines = 6
+    static let answerLineHeight: CGFloat = 17
+    static let questionHeight: CGFloat = 22
+    /// Roughly what fits on a line of the answer, for sizing before it's laid out.
+    static let charactersPerLine = 56.0
 }
 
 struct NotchIslandView: View {
@@ -160,7 +190,8 @@ struct NotchIslandView: View {
     let layout: NotchLayout
 
     var body: some View {
-        let mode = IslandMode(phase: state.phase, handsFree: state.isHandsFree, liveText: state.liveText)
+        let mode = IslandMode(phase: state.phase, handsFree: state.isHandsFree, liveText: state.liveText,
+                              answer: state.answer)
         VStack(spacing: 0) {
             if let notch = layout.notch {
                 island(mode, notch: notch)
@@ -204,9 +235,9 @@ struct NotchIslandView: View {
         switch mode {
         case .listening:
             VocalBarsMeter(levels: state.levels).frame(width: 20, height: 20)
-        case .transcribing:
+        case .transcribing, .answer(_, _, false):
             VocalBarsShimmer().frame(width: 20, height: 20)
-        case .badge, .rest:
+        case .badge, .rest, .answer:
             Color.clear
         }
     }
@@ -236,7 +267,7 @@ struct NotchIslandView: View {
             }
         case .transcribing(let text):
             if !text.isEmpty { transcript(text) }
-        case .badge(let symbol, let label, let isError):
+        case .badge(let symbol, let label, let isError, let canUndo):
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: .bold))
@@ -246,8 +277,30 @@ struct NotchIslandView: View {
                     .font(Theme.Typography.badge)
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                if canUndo {
+                    Text("Click to undo")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                }
             }
             .frame(maxWidth: .infinity)
+        case .answer(let question, let text, _):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles").foregroundStyle(Theme.Palette.markLight)
+                    Text(question).lineLimit(1).truncationMode(.tail)
+                }
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.white.opacity(0.6))
+                Text(text.isEmpty ? "Thinking…" : text)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(text.isEmpty ? 0.5 : 0.92))
+                    .lineLimit(IslandMetrics.answerLines)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .animation(Theme.Motion.fade, value: text)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .rest:
             EmptyView()
         }
@@ -277,7 +330,8 @@ struct NotchIslandView: View {
         case .rest: ""
         case .listening(let handsFree, let text): (handsFree ? "Listening hands-free. " : "Listening. ") + text
         case .transcribing: "Transcribing"
-        case .badge(_, let label, _): label
+        case .badge(_, let label, _, let canUndo): canUndo ? "\(label). Click to undo." : label
+        case .answer(let question, let text, _): "\(question). \(text)"
         }
     }
 }

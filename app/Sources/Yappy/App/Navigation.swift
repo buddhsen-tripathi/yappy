@@ -18,23 +18,21 @@ enum MainPage: String, CaseIterable, Identifiable {
 
 /// Sections of the settings modal.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, system, localContext, privacy
+    case general, privacy, advanced
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"
-        case .system: "System"
-        case .localContext: "Model"
         case .privacy: "Privacy"
+        case .advanced: "Advanced"
         }
     }
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
-        case .system: "laptopcomputer"
-        case .localContext: "cpu"
         case .privacy: "lock.shield"
+        case .advanced: "cpu"
         }
     }
 }

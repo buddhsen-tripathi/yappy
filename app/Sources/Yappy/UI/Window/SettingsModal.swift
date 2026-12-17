@@ -17,9 +17,8 @@ struct SettingsModal: View {
                     Text(navigation.settingsSection.title).font(Theme.Typography.modalTitle)
                     switch navigation.settingsSection {
                     case .general: GeneralSettings()
-                    case .system: SystemSettings()
-                    case .localContext: LocalContextSettings()
                     case .privacy: PrivacySettings()
+                    case .advanced: AdvancedSettings()
                     }
                 }
                 .padding(.horizontal, 40)
@@ -101,92 +100,6 @@ private struct GeneralSettings: View {
     @Environment(\.openWindow) private var openWindow
     @State private var devices: [AudioInputDevice] = []
     @State private var editingShortcut = false
-
-    var body: some View {
-        @Bindable var store = store
-        SettingsGroup {
-            SettingsRow("Shortcut", subtitle: store.prefs.hotkeyEnabled ? store.prefs.hotkeyDetail : "Push to talk is off.") {
-                PillButton("Change") { editingShortcut = true }
-                    .popover(isPresented: $editingShortcut, arrowEdge: .bottom) { ShortcutEditor() }
-            }
-            SettingsRow("Microphone", subtitle: microphoneName) {
-                Picker("Microphone", selection: $store.prefs.microphoneUID) {
-                    Text("Auto-detect").tag(String?.none)
-                    if !devices.isEmpty { Divider() }
-                    ForEach(devices) { Text($0.name).tag(Optional($0.uid)) }
-                    if let uid = store.prefs.microphoneUID, !devices.contains(where: { $0.uid == uid }) {
-                        Text("Disconnected device").tag(Optional(uid))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 220)
-            }
-            SettingsRow("Theme") {
-                Picker("Theme", selection: $store.prefs.theme) {
-                    ForEach(Preferences.AppTheme.allCases) { Text($0.label).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            SettingsRow("Welcome guide", subtitle: "Walk through permissions and a first dictation again.") {
-                PillButton("Show") { openWindow(id: WindowID.welcome) }
-            }
-        }
-        .onAppear { devices = AudioDevices.inputs() }
-    }
-
-    private var microphoneName: String {
-        if let uid = store.prefs.microphoneUID {
-            return devices.first { $0.uid == uid }?.name ?? "Disconnected device"
-        }
-        return AudioDevices.defaultInputName().map { "Follows the system: \($0)" } ?? "No microphone found"
-    }
-}
-
-/// The key, the mode, and the off switch, in a popover under "Change".
-private struct ShortcutEditor: View {
-    @Environment(PreferencesStore.self) private var store
-
-    var body: some View {
-        @Bindable var store = store
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            MetricEyebrow("Key")
-            Picker("Key", selection: $store.prefs.hotkey) {
-                ForEach(HotkeyMonitor.Trigger.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            Toggle(isOn: $store.prefs.tapForHandsFree) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Tap for hands-free")
-                    Text("Tap to start, tap again to finish. Esc cancels.")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Palette.inkSecondary)
-                }
-            }
-            .toggleStyle(.switch)
-            Toggle("Push to talk", isOn: $store.prefs.hotkeyEnabled)
-                .toggleStyle(.switch)
-            Text(note)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Palette.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Theme.Spacing.l)
-        .frame(width: 300)
-    }
-
-    private var note: String {
-        var text = "Pressing the key with another key (like ⌥E) is left alone."
-        if store.prefs.hotkey == .fn { text += " Set System Settings › Keyboard › “Press 🌐 key to” to Do Nothing." }
-        return text
-    }
-}
-
-// MARK: System
-
-private struct SystemSettings: View {
-    @Environment(PreferencesStore.self) private var store
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var granted: [Permission: Bool] = [:]
     @State private var problem: String?
@@ -194,39 +107,87 @@ private struct SystemSettings: View {
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 26) {
-            SettingsGroup(title: "App") {
+            SettingsGroup {
+                SettingsRow("Shortcut", subtitle: shortcut) {
+                    PillButton("Change") { editingShortcut = true }
+                        .popover(isPresented: $editingShortcut, arrowEdge: .bottom) { ShortcutEditor() }
+                }
+                SettingsRow("Microphone") {
+                    Picker("Microphone", selection: $store.prefs.microphoneUID) {
+                        Text(AudioDevices.defaultInputName().map { "System default · \($0)" } ?? "System default")
+                            .tag(String?.none)
+                        if !devices.isEmpty { Divider() }
+                        ForEach(devices) { Text($0.name).tag(Optional($0.uid)) }
+                        if let uid = store.prefs.microphoneUID, !devices.contains(where: { $0.uid == uid }) {
+                            Text("Disconnected device").tag(Optional(uid))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 260)
+                }
+                SettingsRow("Languages", subtitle: languages) {
+                    Menu("Edit") {
+                        ForEach(SpokenLanguage.all) { language in
+                            Toggle(language.name, isOn: Binding(
+                                get: { store.prefs.languages.contains(language.code) },
+                                set: { on in
+                                    store.prefs.languages.removeAll { $0 == language.code }
+                                    if on { store.prefs.languages.append(language.code) }
+                                }))
+                        }
+                    }
+                    .fixedSize()
+                }
                 SettingsRow("Launch at login") {
                     Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
-                SettingsRow("Show Yappy in the notch", subtitle: "On a MacBook screen, Yappy grows out of the camera notch.") {
-                    Toggle("Show Yappy in the notch", isOn: $store.prefs.useNotch).labelsHidden()
+            }
+            SettingsGroup(title: "Look and sound") {
+                SettingsRow("Show in the notch") {
+                    Toggle("Show in the notch", isOn: $store.prefs.useNotch).labelsHidden()
                 }
-                SettingsRow("Show pill at all times", subtitle: "On screens without a notch, a small bar rests at the bottom between dictations.") {
-                    Toggle("Show pill at all times", isOn: $store.prefs.showPillAlways).labelsHidden()
+                SettingsRow("Keep the pill on screen") {
+                    Toggle("Keep the pill on screen", isOn: $store.prefs.showPillAlways).labelsHidden()
                 }
-                SettingsRow("Show in Dock", subtitle: "Otherwise Yappy lives in the menu bar and joins the Dock only while this window is open.") {
+                SettingsRow("Show in Dock") {
                     Toggle("Show in Dock", isOn: $store.prefs.showInDock).labelsHidden()
                 }
-            }
-            SettingsGroup(title: "Sound") {
-                SettingsRow("Dictation sounds", subtitle: "A soft tick when listening starts and stops.") {
-                    Toggle("Dictation sounds", isOn: $store.prefs.playSounds).labelsHidden()
+                SettingsRow("Theme") {
+                    Picker("Theme", selection: $store.prefs.theme) {
+                        ForEach(Preferences.AppTheme.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                SettingsRow("Mute system audio while dictating", subtitle: "Silences music and videos while you speak, then turns them back on.") {
-                    Toggle("Mute system audio while dictating", isOn: $store.prefs.muteWhileDictating).labelsHidden()
+                SettingsRow("Sounds") {
+                    Toggle("Sounds", isOn: $store.prefs.playSounds).labelsHidden()
+                }
+                SettingsRow("Mute other audio while listening") {
+                    Toggle("Mute other audio while listening", isOn: $store.prefs.muteWhileDictating).labelsHidden()
                 }
             }
             SettingsGroup(title: "Permissions") {
                 ForEach(Permission.allCases) { PermissionRow(permission: $0, isGranted: granted[$0] ?? false) }
             }
+            PillButton("Show the welcome guide") { openWindow(id: WindowID.welcome) }
         }
         .toggleStyle(.switch)
         .pollingPermissions($granted)
+        .onAppear { devices = AudioDevices.inputs() }
         .alert("Couldn't change that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
         } message: {
             Text(problem ?? "")
         }
+    }
+
+    private var shortcut: String {
+        guard store.prefs.hotkeyEnabled else { return "Off" }
+        return store.prefs.tapForHandsFree ? "Hold or tap \(store.prefs.hotkey.label)" : "Hold \(store.prefs.hotkey.label)"
+    }
+
+    private var languages: String {
+        (["English"] + store.prefs.languages.compactMap { SpokenLanguage.byCode[$0]?.name }).formatted(.list(type: .and))
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -239,83 +200,30 @@ private struct SystemSettings: View {
     }
 }
 
-// MARK: Local context
-
-private struct LocalContextSettings: View {
-    @Environment(AppState.self) private var state
+/// The key, the mode, and the off switch, in a popover under "Change".
+private struct ShortcutEditor: View {
     @Environment(PreferencesStore.self) private var store
-    @State private var problem: String?
 
     var body: some View {
         @Bindable var store = store
-        VStack(alignment: .leading, spacing: 26) {
-            SettingsGroup(title: "Speech model") {
-                SettingsRow("Model bundle", subtitle: state.modelPath.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Not loaded") {
-                    ModelStatusLine(model: state.model).fixedSize()
-                }
-                if state.model == .missing || state.download != nil {
-                    HStack { Spacer(); ModelSetup(); Spacer() }.padding(.vertical, Theme.Spacing.s)
-                }
-                SettingsRow("Memory", subtitle: "Yappy's own memory. Weights on the Neural Engine are not counted.") {
-                    Text(state.memoryMB > 0 ? "\(state.memoryMB) MB" : "–").font(Theme.Typography.metric)
-                }
-                SettingsRow("Model folder") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        if store.prefs.modelPath != nil { PillButton("Use Default") { store.prefs.modelPath = nil } }
-                        PillButton("Show in Finder") { reveal(state.modelPath) }.disabled(state.modelPath == nil)
-                        PillButton("Choose…", action: chooseModel)
-                    }
-                }
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Picker("Key", selection: $store.prefs.hotkey) {
+                ForEach(HotkeyMonitor.Trigger.allCases) { Text($0.label).tag($0) }
             }
-            SettingsGroup(title: "Languages") {
-                SettingsRow("English", subtitle: "Always on. Yappy is tuned for English.") {
-                    Image(systemName: "checkmark").foregroundStyle(Theme.Palette.inkSecondary)
-                }
-                ForEach(store.prefs.languages, id: \.self) { code in
-                    if let language = SpokenLanguage.byCode[code] {
-                        SettingsRow(language.name, subtitle: "Recognized as you speak it, without fine-tuning. Commands stay in English.") {
-                            PillButton("Remove") { store.prefs.languages.removeAll { $0 == code } }
-                        }
-                    }
-                }
-                SettingsRow("Add a language", subtitle: "For the other languages you dictate in. Yappy picks the language as you speak.") {
-                    Menu("Add…") {
-                        ForEach(SpokenLanguage.all.filter { !store.prefs.languages.contains($0.code) }) { language in
-                            Button(language.name) { store.prefs.languages.append(language.code) }
-                        }
-                    }
-                    .fixedSize()
-                    .disabled(store.prefs.languages.count == SpokenLanguage.all.count)
-                }
-            }
-            SettingsGroup(title: "Context") {
-                SettingsRow("Share window and selection with the assistant",
-                            subtitle: "When you ask “Yappy, …”, the on-device model sees the window title and selected text. Read on this Mac only, when you ask.") {
-                    Toggle("Share window and selection", isOn: $store.prefs.shareFocusContext).labelsHidden()
-                }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Toggle("Tap for hands-free", isOn: $store.prefs.tapForHandsFree)
+            Toggle("On", isOn: $store.prefs.hotkeyEnabled)
+            if store.prefs.hotkey == .fn {
+                Text("Set System Settings › Keyboard › “Press 🌐 key to” to Do Nothing.")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .toggleStyle(.switch)
-        .alert("Couldn't use that folder", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("OK") { problem = nil }
-        } message: {
-            Text(problem ?? "")
-        }
-    }
-
-    private func chooseModel() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Use Model"
-        panel.message = "Choose an exported Yappy CoreML model folder"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            _ = try ModelBundle(url: url)
-            store.prefs.modelPath = url.path(percentEncoded: false)
-        } catch {
-            problem = error.localizedDescription
-        }
+        .padding(Theme.Spacing.l)
+        .frame(width: 300)
     }
 }
 
@@ -334,61 +242,40 @@ private struct PrivacySettings: View {
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 26) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 22))
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: "lock.shield").foregroundStyle(Theme.Palette.accent)
+                Text("Everything stays on this Mac.").font(Theme.Typography.title)
+                Spacer()
+                Link("How it works", destination: URL(string: "https://heyyappy.com/privacy")!)
+                    .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Palette.accent)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Everything stays on this Mac").font(Theme.Typography.heading)
-                    Text("Audio is transcribed by the on-device model. Recent clips and your fixes, if you keep them, stay in a folder on this Mac. Yappy never sends audio, text or numbers anywhere. Its only connection is downloading the speech model from heyyappy.com, once, when you ask.")
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.bento, style: .continuous).fill(Theme.Palette.accentSoft))
-
-            SettingsGroup(title: "Insights") {
-                SettingsRow("Keep insights", subtitle: "Counts only: words, timing and which app. Never what you said.") {
+            SettingsGroup {
+                SettingsRow("Keep insights", subtitle: "Counts only, never your words") {
                     Toggle("Keep insights", isOn: $store.prefs.keepStats).labelsHidden()
                 }
-                SettingsRow("Insights data", subtitle: "\(stats.records.count.formatted()) dictations in stats.json") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        PillButton("Show in Finder") { reveal(stats.url.path(percentEncoded: false)) }
-                        PillButton("Clear…", kind: .destructive) { confirmingClear = true }
-                            .disabled(stats.records.isEmpty)
-                    }
+                SettingsRow("Keep the last \(ClipStore.limit) recordings") {
+                    Toggle("Keep recordings", isOn: $store.prefs.keepClips).labelsHidden()
+                }
+                SettingsRow("Learn from your fixes") {
+                    Toggle("Learn from your fixes", isOn: $store.prefs.learnFromEdits).labelsHidden()
+                }
+                SettingsRow("Let “Yappy, …” see the window and selection") {
+                    Toggle("Share window and selection", isOn: $store.prefs.shareFocusContext).labelsHidden()
                 }
             }
-            SettingsGroup(title: "Recent audio") {
-                SettingsRow("Keep recent audio clips", subtitle: "The last \(ClipStore.limit) dictations, to replay them and learn from your fixes.") {
-                    Toggle("Keep recent audio clips", isOn: $store.prefs.keepClips).labelsHidden()
+            SettingsGroup(title: "Saved on this Mac") {
+                SettingsRow("Insights", subtitle: stats.records.isEmpty ? "None" : stats.records.count.counted("dictation")) {
+                    PillButton("Clear…", kind: .destructive) { confirmingClear = true }.disabled(stats.records.isEmpty)
                 }
-                SettingsRow("Clips", subtitle: clipSummary) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        PillButton("Show in Finder") { reveal(history.clips.directory.path(percentEncoded: false)) }
-                        PillButton("Clear clips…", kind: .destructive) { confirmingClearClips = true }
-                            .disabled(clipUsage.count == 0)
-                    }
+                SettingsRow("Recordings", subtitle: clipSummary) {
+                    PillButton("Clear…", kind: .destructive) { confirmingClearClips = true }.disabled(clipUsage.count == 0)
                 }
-            }
-            SettingsGroup(title: "Learning") {
-                SettingsRow("Learn from quick fixes", subtitle: "5 seconds after a dictation lands, Yappy reads that field once. A word or two you fixed joins your vocabulary. Fix on a history row always teaches.") {
-                    Toggle("Learn from quick fixes", isOn: $store.prefs.learnFromEdits).labelsHidden()
+                SettingsRow("Fixes", subtitle: correctionCount == 0 ? "None" : correctionCount.counted("fix", "fixes")) {
+                    PillButton("Clear…", kind: .destructive) { confirmingClearCorrections = true }.disabled(correctionCount == 0)
                 }
-            }
-            SettingsGroup(title: "Files") {
-                SettingsRow("Preferences", subtitle: "Vocabulary, commands and settings, as JSON.") {
-                    PillButton("Show in Finder") { reveal(store.url.path(percentEncoded: false)) }
-                }
-                SettingsRow("Corrections", subtitle: correctionCount == 0 ? "No fixes saved." : "\(correctionCount.counted("fix", "fixes")): each dictation before and after you fixed it, in corrections.jsonl.") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        PillButton("Show in Finder") { reveal(history.learner.logURL.path(percentEncoded: false)) }
-                        PillButton("Clear…", kind: .destructive) { confirmingClearCorrections = true }
-                            .disabled(correctionCount == 0)
-                    }
+                SettingsRow("Folder") {
+                    PillButton("Show in Finder") { reveal(store.url.deletingLastPathComponent().path(percentEncoded: false)) }
                 }
             }
         }
@@ -396,15 +283,15 @@ private struct PrivacySettings: View {
         .confirmationDialog("Clear all insights?", isPresented: $confirmingClear) {
             Button("Clear Insights", role: .destructive) { stats.clear() }
         } message: {
-            Text("Your word counts, streak and app usage start over. This can't be undone.")
+            Text("Your word counts, streak and app usage start over.")
         }
-        .confirmationDialog("Delete all audio clips?", isPresented: $confirmingClearClips) {
-            Button("Delete Clips", role: .destructive) {
+        .confirmationDialog("Delete all recordings?", isPresented: $confirmingClearClips) {
+            Button("Delete Recordings", role: .destructive) {
                 history.clearClips()
                 refreshClips()
             }
         } message: {
-            Text("Recent dictations stay in your history but can no longer be played.")
+            Text("Your history stays, without audio.")
         }
         .confirmationDialog("Delete all saved fixes?", isPresented: $confirmingClearCorrections) {
             Button("Delete Fixes", role: .destructive) {
@@ -422,12 +309,70 @@ private struct PrivacySettings: View {
     }
 
     private var clipSummary: String {
-        guard clipUsage.count > 0 else { return "No clips saved." }
-        return "\(clipUsage.count.counted("clip")) · \(clipUsage.bytes.formatted(.byteCount(style: .file)))"
+        guard clipUsage.count > 0 else { return "None" }
+        return "\(clipUsage.count.counted("recording")) · \(clipUsage.bytes.formatted(.byteCount(style: .file)))"
     }
 
     private func refreshClips() {
         clipUsage = history.clips.usage()
+    }
+}
+
+// MARK: Advanced
+
+private struct AdvancedSettings: View {
+    @Environment(AppState.self) private var state
+    @Environment(PreferencesStore.self) private var store
+    @State private var problem: String?
+
+    var body: some View {
+        @Bindable var store = store
+        SettingsGroup(title: "Speech model") {
+            SettingsRow(modelName, subtitle: modelStatus) {
+                HStack(spacing: Theme.Spacing.s) {
+                    if store.prefs.modelPath != nil { PillButton("Use Default") { store.prefs.modelPath = nil } }
+                    PillButton("Show in Finder") { reveal(state.modelPath) }.disabled(state.modelPath == nil)
+                    PillButton("Choose…", action: chooseModel)
+                }
+            }
+            if state.model == .missing || state.download != nil {
+                HStack { Spacer(); ModelSetup(); Spacer() }.padding(.vertical, Theme.Spacing.s)
+            }
+        }
+        .alert("Couldn't use that folder", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    private var modelName: String {
+        if case .ready(let name, _) = state.model { return name.replacingOccurrences(of: "-coreml", with: "") }
+        return "Speech model"
+    }
+
+    private var modelStatus: String {
+        switch state.model {
+        case .loading(let what): what
+        case .ready: state.memoryMB > 0 ? "Ready · \(state.memoryMB) MB" : "Ready"
+        case .missing: "Not downloaded"
+        case .failed(let why): why
+        }
+    }
+
+    private func chooseModel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Use Model"
+        panel.message = "Choose an exported Yappy CoreML model folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            _ = try ModelBundle(url: url)
+            store.prefs.modelPath = url.path(percentEncoded: false)
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }
 

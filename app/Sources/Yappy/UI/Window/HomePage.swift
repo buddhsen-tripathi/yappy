@@ -37,8 +37,7 @@ struct HomePage: View {
                     // Cards hug their content and sit at the top: the list beside them can be any length.
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                         StatsCard(summary: stats.summary)
-                        ShortcutCard()
-                        StatusLine()
+                        if !state.isModelReady || state.download != nil { StatusLine() }
                     }
                     .frame(width: 280)
                     .fixedSize(horizontal: false, vertical: true)
@@ -190,34 +189,13 @@ private struct StatsCard: View {
     }
 }
 
-/// The push-to-talk key, how to use it, and a way to change it, on one line.
-private struct ShortcutCard: View {
-    @Environment(PreferencesStore.self) private var store
-    @Environment(Navigation.self) private var navigation
-
-    var body: some View {
-        BentoCard(padding: 14) {
-            HStack(spacing: Theme.Spacing.s) {
-                Keycap(label: store.prefs.hotkey.label)
-                Text(store.prefs.hotkeyEnabled ? store.prefs.hotkeyGesture : "Off")
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.inkSecondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 0)
-                PillButton("Change") { navigation.openSettings(.general) }
-            }
-        }
-    }
-}
-
-/// One quiet line under the cards: the model's state and Yappy's memory.
+/// Under the cards while the speech model isn't ready: what it's doing.
 private struct StatusLine: View {
     @Environment(AppState.self) private var state
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        Button { navigation.openSettings(.localContext) } label: {
+        Button { navigation.openSettings(.advanced) } label: {
             HStack(spacing: Theme.Spacing.s) {
                 Circle().fill(color).frame(width: 6, height: 6)
                 Text(text).lineLimit(1).truncationMode(.tail)

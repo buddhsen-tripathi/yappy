@@ -44,9 +44,8 @@ struct CommandsPage: View {
             }
 
             BuiltInSection(title: "Built in", items: Self.builtIns)
-            BuiltInSection(title: "Preview: say “Yappy” first", items: Self.previews,
-                           note: "These open a card with what Yappy understood and the text it would use. "
-                               + "Answers, search and rewriting aren't available yet.")
+            BuiltInSection(title: "Say “Yappy” first", items: Self.assistant,
+                           note: "Answers and rewrites need Apple Intelligence.")
         }
         .sheet(item: $editing) { item in
             CommandEditor(command: item.command, isNew: item.isNew) { saved in
@@ -73,10 +72,10 @@ struct CommandsPage: View {
         ("undo", "Presses ⌘Z.", "arrow.uturn.backward"),
     ]
 
-    private static let previews: [(phrase: String, detail: String, symbol: String)] = [
-        ("Yappy, search …", "A search request.", "magnifyingglass"),
-        ("Yappy, make it …", "A rewrite of the selection.", "wand.and.stars"),
-        ("Yappy, <any question>", "A question.", "sparkles"),
+    private static let assistant: [(phrase: String, detail: String, symbol: String)] = [
+        ("Yappy, <any question>", "Answers in the notch.", "sparkles"),
+        ("Yappy, search …", "Searches the web.", "magnifyingglass"),
+        ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),
     ]
 }
 

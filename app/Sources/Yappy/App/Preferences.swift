@@ -122,18 +122,11 @@ struct Preferences: Codable, Equatable, Sendable {
     var hotkeyInstruction: String { "Hold \(hotkey.label) to talk" }
 
     /// "Hold or tap" / "Hold to talk", next to the key.
-    var hotkeyGesture: String { tapForHandsFree ? "Hold or tap" : "Hold to talk" }
 
     /// "Hold or tap Left ⌥" / "Hold Left ⌥ to talk", for the menu bar switch.
     var hotkeyLabel: String { tapForHandsFree ? "Hold or tap \(hotkey.label)" : hotkeyInstruction }
 
     /// The whole gesture in one sentence, for Settings.
-    var hotkeyDetail: String {
-        tapForHandsFree
-            ? "Hold \(hotkey.label) and speak, or tap it for hands-free."
-            : "Hold \(hotkey.label) and speak. Quick taps are ignored."
-    }
-
     private enum LegacyKeys: String, CodingKey { case englishOnly }
 
     /// The booster for a bundle: boosted phrases, and the letters of the languages the user speaks.

@@ -60,6 +60,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var theme = AppTheme.system
     /// Keep a dormant pill on screen while idle.
     var showPillAlways = true
+    /// On a MacBook's built-in screen, show Yappy in the camera notch instead of the floating pill.
+    var useNotch = true
     /// Where the user dragged the pill, relative to the screen; nil is bottom centre.
     var pillPosition: PillPosition?
     /// Stay in the Dock and ⌘-Tab even with no window open.
@@ -96,6 +98,7 @@ struct Preferences: Codable, Equatable, Sendable {
         muteWhileDictating = try c.decodeIfPresent(Bool.self, forKey: .muteWhileDictating) ?? d.muteWhileDictating
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
         showPillAlways = try c.decodeIfPresent(Bool.self, forKey: .showPillAlways) ?? d.showPillAlways
+        useNotch = try c.decodeIfPresent(Bool.self, forKey: .useNotch) ?? d.useNotch
         pillPosition = try? c.decodeIfPresent(PillPosition.self, forKey: .pillPosition)
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
         sidebarCollapsed = try c.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? d.sidebarCollapsed

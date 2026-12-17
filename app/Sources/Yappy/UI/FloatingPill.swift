@@ -54,6 +54,7 @@ final class FloatingPillController {
     private func observe() {
         withObservationTracking {
             update(for: state.phase, always: store.prefs.showPillAlways)
+            _ = store.prefs.useNotch
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
@@ -63,6 +64,11 @@ final class FloatingPillController {
 
     private func update(for phase: AppState.Phase, always: Bool) {
         defer { lastPhase = phase }
+        // On a screen with a notch, the notch island shows all of this.
+        if NotchIslandController.activeScreen(prefs: store.prefs) != nil {
+            panel.orderOut(nil)
+            return
+        }
         switch phase {
         case _ where always, .listening, .transcribing, .acting, .error:
             // Each new dictation goes to the screen the user is on, even when the pill never hid.

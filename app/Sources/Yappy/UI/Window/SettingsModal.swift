@@ -198,6 +198,9 @@ private struct SystemSettings: View {
                 SettingsRow("Launch at login") {
                     Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
+                SettingsRow("Show Yappy in the notch", subtitle: "On a MacBook screen, Yappy grows out of the camera notch.") {
+                    Toggle("Show Yappy in the notch", isOn: $store.prefs.useNotch).labelsHidden()
+                }
                 SettingsRow("Show pill at all times", subtitle: "A small bar rests at the bottom of the screen between dictations.") {
                     Toggle("Show pill at all times", isOn: $store.prefs.showPillAlways).labelsHidden()
                 }

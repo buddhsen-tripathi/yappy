@@ -60,6 +60,8 @@ final class AppState {
     /// Recent microphone levels (linear RMS), newest last, for the waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: AppState.levelCount)
 
+    /// Words decoded so far in this dictation, phrase by phrase, before any formatting.
+    var liveText = ""
     /// Listening hands-free (toggle mode): the pill shows how to finish.
     var isHandsFree = false
     /// A shortcut recorder is listening for keys: push-to-talk stands down.
@@ -78,7 +80,10 @@ final class AppState {
     func transition(to next: Phase) -> Bool {
         guard Self.allows(from: phase, to: next) else { return false }
         phase = next
-        if next == .listening { levels = Array(repeating: 0, count: Self.levelCount) }
+        if next == .listening {
+            levels = Array(repeating: 0, count: Self.levelCount)
+            liveText = ""
+        }
         if next != .listening { isHandsFree = false }
         return true
     }

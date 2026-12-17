@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var controller = DictationController(state: state, store: store, stats: stats, clips: clips, learner: learner)
     lazy var history = HistoryController(state: state, clips: clips, learner: learner)
     private var pill: FloatingPillController?
+    private var notch: NotchIslandController?
     private var answer: AnswerHUDController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.appearance = store.prefs.theme.appearance
         pill = FloatingPillController(state: state, store: store) { [weak self] in self?.controller.pillClicked() }
+        notch = NotchIslandController(state: state, store: store) { [weak self] in self?.controller.pillClicked() }
         answer = AnswerHUDController(state: state) { [weak self] in self?.controller.dismissAnswer() }
         controller.start()
         // The welcome guide asks for permissions itself on first launch.

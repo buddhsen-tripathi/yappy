@@ -376,6 +376,7 @@ final class DictationController {
                 guard let cut, !Task.isCancelled else { continue }
                 do {
                     progress = try await engine.feed(audio, upTo: cut, to: progress)
+                    if self?.state.phase == .listening { self?.state.liveText = engine.finish(progress).text }
                 } catch {
                     return nil  // decode everything at the end instead
                 }

@@ -127,6 +127,39 @@ struct UISnapshots {
         }
     }
 
+    @Test func notchIsland() throws {
+        let notch = NotchMetrics(width: 186, height: 32)
+        let said = "Can we move the Kubernetes review to Thursday? Olumide is out on Monday"
+        let cases: [(String, [AppState.Phase], Bool, String)] = [
+            ("hold", [.listening], false, ""),
+            ("hold-words", [.listening], false, said),
+            ("handsfree", [.listening], true, ""),
+            ("transcribing", [.listening, .transcribing], false, said),
+            ("badge", [.listening, .transcribing, .acting(ActionBadge(symbol: "return", label: "Enter"))], false, ""),
+            ("error", [.error("Microphone access needed")], false, ""),
+        ]
+        for (name, phases, handsFree, text) in cases {
+            try shoot("notch-\(name)", size: NSSize(width: 640, height: 140), { w in
+                let layout = NotchLayout()
+                layout.notch = notch
+                return ZStack(alignment: .top) {
+                    // A menu bar with the camera notch in it, to judge the island against the real thing.
+                    VStack(spacing: 0) {
+                        Color(white: 0.82).frame(height: notch.height)
+                        Color(white: 0.55)
+                    }
+                    Color.black.frame(width: notch.width, height: notch.height)
+                        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
+                    NotchIslandView(state: w.state, store: w.store, layout: layout)
+                }
+            }, setup: { w in
+                for phase in phases { _ = w.state.transition(to: phase) }
+                w.state.isHandsFree = handsFree
+                w.state.liveText = text
+            })
+        }
+    }
+
     @Test func answerCard() throws {
         try shoot("answer", size: NSSize(width: 480, height: 360), { w in AnswerHUDView(state: w.state, onClose: {}) },
                   setup: { w in

@@ -111,16 +111,33 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
   - `ParakeetCoreML` and `PhraseBooster` are Swift ports of the lab's decoder and booster. They are
     checked against Python fixtures (`tools/swift_fixtures.py`).
   - `CommandRouter` and `Phonetics` mirror `src/yappy/commands.py`.
+  - `IntentLayer` reads what was said in context, after the router (app only, no Python twin):
+    - spoken punctuation and emoji;
+    - dropping words the speaker took back ("Tuesday, sorry, Thursday");
+    - turning "press enter" into the app's send key in chat and mail;
+    - `FollowUp`, which tells a spoken change to the last dictation from new text. Its cases are in
+      `Tests/YappyTests/Fixtures/intent.json` and `FollowUpTests`.
+  - `LocalModel` wraps Apple's on-device model (FoundationModels, macOS 26+):
+    - which words a fix like "make that Thursday" changes, checked against what was typed and said;
+    - rewrites and streamed answers.
+
+    Everything that uses it has a path without it.
 - **`System/`**
   - `HotkeyMonitor`: hold to talk, tap for hands-free.
-  - `TextInjector`: pastes, then restores the clipboard after 750 ms.
+  - `TextInjector`: pastes, then restores the clipboard after 750 ms. A spoken fix backspaces over
+    only the changed tail and pastes the rest.
   - `FocusContext`: if nothing is focused, the text stays on the clipboard instead of a ⌘V going
-    nowhere.
+    nowhere. Within 30 s of a dictation into the same app, it reads that much text before the
+    cursor, to check a spoken fix still applies.
   - `ClipStore`: the last 50 dictations as 16 kHz WAV, optional.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
-- **`UI/`**: the floating pill, the menu bar popover, the main window (Home, Insights, Vocabulary,
-  Commands), Settings and onboarding.
+- **`UI/`**:
+  - the notch island (`NotchIsland`): listening, live words, badges with undo, and answers;
+  - the floating pill, for screens without a notch;
+  - the menu bar popover;
+  - the main window (Home, Insights, Vocabulary, Commands);
+  - Settings and onboarding.
 
 Data on disk: `~/Library/Application Support/Yappy/`
 - `preferences.json`
@@ -132,7 +149,6 @@ Data on disk: `~/Library/Application Support/Yappy/`
 Every item can be viewed and cleared from Settings › Privacy.
 
 Not built yet:
-- the local LLM behind "Yappy, …" answers (the card shows what was understood and its context)
 - streaming commits
 - the personal adapter
 

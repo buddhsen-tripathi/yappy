@@ -58,11 +58,3 @@ BY_CODE = {lang.code: lang for lang in LANGUAGES}
 
 # What the app offers: yappy-0.1-beta gets under 15% of words wrong on FLEURS (results/languages/report.md).
 OFFERED = ("bg", "hr", "nl", "fi", "fr", "de", "it", "pl", "pt", "ru", "sk", "es", "uk")
-
-
-def allowed_letters(codes: list[str] | tuple[str, ...]) -> frozenset[str]:
-    """Non-ASCII characters allowed when the user speaks English plus ``codes``."""
-    out: set[str] = set()
-    for code in codes:
-        out |= BY_CODE[code].allowed
-    return frozenset(out)

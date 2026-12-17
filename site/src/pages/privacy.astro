@@ -3,14 +3,28 @@ import Base from "../layouts/Base.astro";
 import VoiceLevel from "../components/VoiceLevel.astro";
 import { links } from "../links";
 
-// Every line here is what the app does today (app/Sources/Yappy): AudioCapture, TextInjector,
-// FocusContext, EditLearner, ClipStore, StatsStore, Preferences, ModelDownload.
+// Every line here is what the app does today (app/Sources/Yappy): HotkeyMonitor, AudioCapture,
+// ParakeetCoreML, CommandRouter, IntentLayer, LocalModel, TextInjector, FocusContext, EditLearner,
+// ClipStore, StatsStore, Preferences, ModelDownload.
+const source = (path: string) => `${links.repo}/blob/main/app/Sources/Yappy/${path}`;
+
+// From the key going down to the words at your cursor.
+const steps = [
+  ["The key", "Yappy watches for your hotkey and Esc, and never records what you type.", "System/HotkeyMonitor.swift"],
+  ["The microphone", "Audio goes into a buffer in memory, and the microphone stops when you let go.", "Audio/AudioCapture.swift"],
+  ["The speech model", "Yappy's own model turns the audio into words on the Neural Engine, phrase by phrase as you talk.", "Engine/ParakeetCoreML.swift"],
+  ["Understanding", "Plain rules in Swift decide what's text and what's a command, and add the punctuation you say.", "Engine/IntentLayer.swift"],
+  ["Apple's model", "On Macs with Apple Intelligence, Apple's on-device model answers “Yappy, …” and works out fixes like “make that Thursday”.", "Engine/LocalModel.swift"],
+  ["Typing", "The words are pasted at your cursor, and your clipboard is put back.", "System/TextInjector.swift"],
+];
+
 const sections = [
   {
     title: "Your microphone",
     items: [
       "Yappy listens only while you hold the key, or in hands-free mode until you stop it.",
-      "The pill is on screen whenever it's listening.",
+      "The notch, or the pill on screens without one, shows whenever it's listening.",
+      "The audio is never saved unless you keep clips, and never leaves your Mac.",
       "The audio is transcribed by the model on your Mac's Neural Engine.",
     ],
   },
@@ -28,7 +42,8 @@ const sections = [
       "The character before your cursor, to know whether to add a space.",
       "The field you dictate into, just before a paste and a few seconds after, to learn from a word you fixed.",
       "It never reads password fields or terminals.",
-      "When you start with “Yappy, …”, the window title and selected text, which you can turn off.",
+      "Right after a dictation, the text before your cursor, back to where that dictation starts, to check a spoken fix still applies.",
+      "When you start with “Yappy, …”, the window title and selected text, for Apple's on-device model, unless you turn it off.",
     ],
   },
   {
@@ -36,6 +51,8 @@ const sections = [
     items: [
       "Yappy connects once, to download the model from models.heyyappy.com.",
       "Every file is checked against a SHA-256 fingerprint built into the app.",
+      "Apple's on-device model runs on your Mac, with nothing sent to a server.",
+      "“Yappy, search …” opens the search in your browser.",
       "There are no accounts, analytics, crash reports or update checks.",
     ],
   },
@@ -74,6 +91,19 @@ const permissions = [
 
   <section class="content">
     <div class="container">
+      <div class="topic">
+        <h2>How it works</h2>
+        <ol class="card steps">
+          {steps.map(([name, what, path], i) => (
+            <li>
+              <span class="step-number">{i + 1}</span>
+              <div><p class="step-name">{name}</p><p>{what}</p></div>
+              <a class="mono" href={source(path)}>{path.split("/").pop()}</a>
+            </li>
+          ))}
+        </ol>
+      </div>
+
       {sections.map((s) => (
         <div class="topic">
           <h2>{s.title}</h2>
@@ -139,6 +169,15 @@ const permissions = [
   ul.card li + li { border-top: 1px solid var(--line); }
   ul.card li::before { content: ""; position: absolute; left: 0; top: 1.45em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
+  ol.steps { padding: 4px 24px; list-style: none; }
+  ol.steps li { display: grid; grid-template-columns: 28px 1fr auto; gap: 14px; align-items: baseline; padding: 16px 0; }
+  ol.steps li + li { border-top: 1px solid var(--line); }
+  .step-number { font: 500 13px/1 var(--mono); color: var(--accent); }
+  ol.steps p { margin: 0; color: var(--ink-2); }
+  ol.steps .step-name { margin-bottom: 4px; color: var(--ink); font-weight: 500; }
+  ol.steps a { font-size: 12.5px; color: var(--ink-3); text-decoration: none; white-space: nowrap; }
+  ol.steps a:hover { color: var(--accent); }
+
   .table { padding: 4px 24px; }
   .table-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr; gap: 16px; padding: 14px 0; font-size: 15px; color: var(--ink-2); }
   .table-row + .table-row { border-top: 1px solid var(--line); }
@@ -156,6 +195,8 @@ const permissions = [
     .note { grid-column: 1; }
     .table-row { grid-template-columns: 1fr; gap: 4px; }
     .table-head { display: none; }
+    ol.steps li { grid-template-columns: 24px 1fr; }
+    ol.steps a { grid-column: 2; }
     .tile { width: 64px; height: 64px; } .tile.neural-engine { width: 78px; height: 78px; }
     .connector { margin: 0 8px 30px; }
   }

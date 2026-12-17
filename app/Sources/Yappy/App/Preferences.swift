@@ -68,7 +68,7 @@ struct Preferences: Codable, Equatable, Sendable {
     var showInDock = false
     /// The window's navigation rail shows icons only (true) or icons with labels.
     var sidebarCollapsed = true
-    /// Give the assistant card the window title and selected text.
+    /// Let "Yappy, …" requests see the window title and selected text.
     var shareFocusContext = true
     /// Record counts (never text) for Insights.
     var keepStats = true
@@ -159,7 +159,6 @@ final class PreferencesStore {
 
     @ObservationIgnored let url: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private(set) var lastError: String?
 
     static var defaultURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -180,9 +179,8 @@ final class PreferencesStore {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(prefs).write(to: url, options: .atomic)
-            lastError = nil
         } catch {
-            lastError = error.localizedDescription
+            Log.app.error("preferences not saved: \(error.localizedDescription, privacy: .public)")
         }
     }
 

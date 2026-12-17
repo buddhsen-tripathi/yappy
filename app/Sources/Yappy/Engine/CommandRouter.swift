@@ -13,7 +13,7 @@ enum CommandKind: String, Sendable, Codable {
     case send  // arg: a `SendKey`; from the intent layer, not the router
     case fix  // arg: "old → new"; a spoken correction to the last dictation (app only)
 
-    /// Commands handled by the assistant card rather than by typing.
+    /// "Yappy, …" requests: answered in the notch, searched or rewritten rather than typed.
     var isAssistant: Bool { self == .search || self == .ask || self == .rewrite }
 }
 

@@ -187,7 +187,9 @@ enum PillMode: Equatable {
         switch phase {
         case .listening: self = .listening(handsFree: handsFree)
         case .transcribing: self = .transcribing
-        case .acting(let badge): self = .badge(symbol: badge.symbol, label: badge.label, isError: false)
+        case .acting(let badge):
+            self = .badge(symbol: badge.symbol, label: badge.canUndo ? "\(badge.label) · Click to undo" : badge.label,
+                          isError: false)
         case .error(let message): self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true)
         case .idle, .answering: self = showAlways ? .resting : .hidden
         }

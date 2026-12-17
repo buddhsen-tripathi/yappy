@@ -201,7 +201,7 @@ private struct SystemSettings: View {
                 SettingsRow("Show Yappy in the notch", subtitle: "On a MacBook screen, Yappy grows out of the camera notch.") {
                     Toggle("Show Yappy in the notch", isOn: $store.prefs.useNotch).labelsHidden()
                 }
-                SettingsRow("Show pill at all times", subtitle: "A small bar rests at the bottom of the screen between dictations.") {
+                SettingsRow("Show pill at all times", subtitle: "On screens without a notch, a small bar rests at the bottom between dictations.") {
                     Toggle("Show pill at all times", isOn: $store.prefs.showPillAlways).labelsHidden()
                 }
                 SettingsRow("Show in Dock", subtitle: "Otherwise Yappy lives in the menu bar and joins the Dock only while this window is open.") {
@@ -290,7 +290,7 @@ private struct LocalContextSettings: View {
             }
             SettingsGroup(title: "Context") {
                 SettingsRow("Share window and selection with the assistant",
-                            subtitle: "When you ask “Yappy, …”, the card can see the window title and selected text. Read on this Mac only, when you ask.") {
+                            subtitle: "When you ask “Yappy, …”, the on-device model sees the window title and selected text. Read on this Mac only, when you ask.") {
                     Toggle("Share window and selection", isOn: $store.prefs.shareFocusContext).labelsHidden()
                 }
             }

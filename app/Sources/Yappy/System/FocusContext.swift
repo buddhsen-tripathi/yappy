@@ -25,13 +25,18 @@ struct FocusContext: Equatable, Sendable {
         "org.alacritty", "io.alacritty", "com.mitchellh.ghostty", "co.zeit.hyper", "org.tabby",
     ]
 
-    /// At key press: the frontmost app and the character before the cursor. Fast and bounded: each AX
-    /// call times out after 150 ms.
+    /// At key press: which app is in front. No Accessibility calls, so it never holds up the key.
     @MainActor
-    static func capture() -> FocusContext {
+    static func frontmost() -> FocusContext {
         let app = NSWorkspace.shared.frontmostApplication
-        var context = FocusContext(appName: app?.localizedName, bundleID: app?.bundleIdentifier, pid: app?.processIdentifier)
-        guard let focused = readableFocusedElement(of: app) else { return context }
+        return FocusContext(appName: app?.localizedName, bundleID: app?.bundleIdentifier, pid: app?.processIdentifier)
+    }
+
+    /// Adds the character before the cursor. Runs off the main thread while the user talks: each AX
+    /// call can wait up to 150 ms, and Chromium-based apps are slow to answer the first one.
+    func addingCaret() -> FocusContext {
+        guard let pid, let focused = Self.readableFocusedElement(pid: pid, bundleID: bundleID) else { return self }
+        var context = self
         context.characterBeforeCaret = focused.characterBeforeCaret()
         return context
     }
@@ -41,7 +46,8 @@ struct FocusContext: Equatable, Sendable {
     @MainActor
     func addingWindowAndSelection() -> FocusContext {
         let app = NSWorkspace.shared.frontmostApplication
-        guard let pid, app?.processIdentifier == pid, let focused = Self.readableFocusedElement(of: app) else { return self }
+        guard let pid, app?.processIdentifier == pid,
+              let focused = Self.readableFocusedElement(pid: pid, bundleID: bundleID) else { return self }
         var context = self
         let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.15)
@@ -53,12 +59,11 @@ struct FocusContext: Equatable, Sendable {
         return context
     }
 
-    /// The focused element of `app`, unless Yappy may not read it: no permission, a terminal, or a
+    /// The focused element of the app, unless Yappy may not read it: no permission, a terminal, or a
     /// password field.
-    @MainActor
-    private static func readableFocusedElement(of app: NSRunningApplication?) -> AXUIElement? {
-        guard AXIsProcessTrusted(), let app, !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
-        let root = AXUIElementCreateApplication(app.processIdentifier)
+    private static func readableFocusedElement(pid: pid_t, bundleID: String?) -> AXUIElement? {
+        guard AXIsProcessTrusted(), !terminals.contains(bundleID ?? "") else { return nil }
+        let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.15)
         guard let focused: AXUIElement = root.attribute(kAXFocusedUIElementAttribute) else { return nil }
         AXUIElementSetMessagingTimeout(focused, 0.15)

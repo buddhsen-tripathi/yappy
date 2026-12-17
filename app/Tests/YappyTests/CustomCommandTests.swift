@@ -173,6 +173,6 @@ struct PreferencesTests {
         #expect(DictationController.releaseOutcome(wasTap: false, tapForHandsFree: false) == .commit)
         #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: true) == .handsFree)
         #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: false) == .ignore)
-        #expect(HotkeyMonitor.minimumHold == .milliseconds(180))
+        #expect(HotkeyMonitor.minimumHold == .milliseconds(300))
     }
 }

@@ -40,8 +40,8 @@ final class HotkeyMonitor {
         fileprivate var ownFlag: NSEvent.ModifierFlags { self == .fn ? .function : .option }
     }
 
-    /// Releases sooner than this count as a tap rather than a hold.
-    static let minimumHold: Duration = .milliseconds(180)
+    /// Releases sooner than this count as a tap rather than a hold. A hold this short has no words in it.
+    static let minimumHold: Duration = .milliseconds(300)
     static let escapeKeyCode: UInt16 = 53  // kVK_Escape
 
     var onPress: (() -> Void)?
@@ -54,7 +54,9 @@ final class HotkeyMonitor {
 
     private(set) var trigger: Trigger = .leftOption
     private var monitors: [Any] = []
-    private var pressedAt: ContinuousClock.Instant?
+    /// When the key went down, by the event's own clock: the main thread can be busy starting the
+    /// microphone when the release arrives, so the time it's handled says nothing about the tap.
+    private var pressedAt: TimeInterval?
 
     var isActive: Bool { !monitors.isEmpty }
 
@@ -90,11 +92,13 @@ final class HotkeyMonitor {
         let keyDown = event.modifierFlags.rawValue & trigger.deviceMask != 0
         if event.keyCode == trigger.keyCode {
             if keyDown, pressedAt == nil, held == trigger.ownFlag {
-                pressedAt = .now
+                pressedAt = event.timestamp
                 onPress?()
             } else if !keyDown, let start = pressedAt {
                 pressedAt = nil
-                onRelease?(ContinuousClock.now - start < Self.minimumHold)
+                let duration = Duration.seconds(event.timestamp - start)
+                Log.dictation.info("key held \(duration / .milliseconds(1), format: .fixed(precision: 0)) ms")
+                onRelease?(duration < Self.minimumHold)
             }
         } else if pressedAt != nil, !held.subtracting(trigger.ownFlag).isEmpty {
             cancel()  // another modifier joined in

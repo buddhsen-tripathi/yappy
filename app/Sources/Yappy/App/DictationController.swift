@@ -25,6 +25,8 @@ final class DictationController {
     private var engine: ParakeetCoreML?
     private var bundle: ModelBundle?
     private var focus = FocusContext.empty
+    /// Reads the character before the cursor while the user talks; awaited before the paste.
+    private var focusTask: Task<FocusContext, Never>?
     private var dismissTask: Task<Void, Never>?
     /// Decodes finished phrases while the user is still talking; its value is what's done so far.
     private var streamTask: Task<ParakeetCoreML.Progress?, Never>?
@@ -37,6 +39,8 @@ final class DictationController {
     private var askedForAccessibility = false
     /// Toggle mode: this press ends hands-free listening when the key comes back up.
     private var stopOnRelease = false
+    /// Between the key coming up and capture stopping (the tail wait).
+    private var isCommitting = false
     private var applied: Preferences?
     private var boostConfig: Keyterms.Config?
     private var loadGeneration = 0
@@ -205,7 +209,9 @@ final class DictationController {
         guard state.phase == .listening else { return }
         switch Self.releaseOutcome(wasTap: wasTap, tapForHandsFree: isToggleMode) {
         case .commit: commit()
-        case .handsFree: state.isHandsFree = true  // keep listening until the next tap
+        case .handsFree:
+            state.isHandsFree = true  // keep listening until the next tap
+            Log.dictation.info("hands-free on")
         case .ignore: cancel()  // an accidental tap
         }
     }
@@ -264,11 +270,22 @@ final class DictationController {
             return
         }
         dismissTask?.cancel()
-        focus = FocusContext.capture()  // before anything of ours can move focus
+        let pressed = ContinuousClock.now
+        // Which app is in front, before anything of ours can move focus. The field itself is read in
+        // the background, so the microphone and the pill never wait on a slow app.
+        focus = FocusContext.frontmost()
+        let snapshot = focus
+        focusTask = Task.detached(priority: .userInitiated) {
+            let read = ContinuousClock.now
+            let context = snapshot.addingCaret()
+            Log.dictation.info("field read in \((ContinuousClock.now - read) / .milliseconds(1), format: .fixed(precision: 0)) ms")
+            return context
+        }
         learner.cancelWatch()  // the field may be about to change for other reasons
         do {
             try capture.start()
             state.transition(to: .listening)
+            Log.dictation.info("listening \((ContinuousClock.now - pressed) / .milliseconds(1), format: .fixed(precision: 0)) ms after the key")
             if let engine {
                 if lastTranscription.map({ ContinuousClock.now - $0 > Self.coldAfter }) ?? true {
                     Task { try? await engine.warmUp() }  // runs while the user talks, before any streaming
@@ -298,7 +315,10 @@ final class DictationController {
     }
 
     private func commit() {
+        // The phase stays .listening through the tail wait, so a second tap in that gap lands here too.
+        guard !isCommitting else { return }
         guard state.phase == .listening, let engine else { return cancel() }
+        isCommitting = true
         restoreOutput()
         if store.prefs.playSounds { Chime.playStop() }
         // Wait for the tail of the last word only if it's still being said.
@@ -309,6 +329,7 @@ final class DictationController {
             if tail > .zero { try? await Task.sleep(for: tail) }
             let audio = capture.stop()
             state.transition(to: .transcribing)
+            isCommitting = false
             let stopped = ContinuousClock.now
             streamed?.cancel()
             do {
@@ -328,6 +349,7 @@ final class DictationController {
                     tail wait \(tail / .milliseconds(1), format: .fixed(precision: 0)) ms, \
                     decode after release \((decoded - stopped) / .milliseconds(1), format: .fixed(precision: 0)) ms
                     """)
+                if let focusTask { self.focus = await focusTask.value }
                 let parsed = router.route(transcript, audio: audio)
                 perform(parsed, committedIn: stopped, audio: audio)
             } catch {

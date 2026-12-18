@@ -38,6 +38,23 @@ struct ClipStoreTests {
         #expect(file.length == 16_000)
     }
 
+    @Test func noteTravelsWithItsClip() throws {
+        let store = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let (kept, pruned) = (UUID(), UUID())
+        let note = ClipStore.Note(at: Date(timeIntervalSince1970: 1_800_000_000), app: "Slack",
+                                  bundleID: "com.tinyspeck.slackmacgap", profile: .chat, heard: "Okay, press enter.", typed: "Okay",
+                                  actions: ["send(enter)"], previous: nil)
+        try store.save([0.1], sampleRate: 16_000, id: pruned, note: note)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)],
+                                              ofItemAtPath: store.url(for: pruned).path(percentEncoded: false))
+        try store.save([0.1], sampleRate: 16_000, id: kept, note: note, limit: 1)
+        #expect(store.note(for: kept) == note)
+        #expect(store.note(for: pruned) == nil)  // pruned with its clip
+        store.delete(kept)
+        #expect(store.note(for: kept) == nil)
+    }
+
     @Test func keepsOnlyTheNewest() throws {
         let store = temporaryStore()
         defer { try? FileManager.default.removeItem(at: store.directory) }
@@ -86,6 +103,7 @@ struct ClipStoreTests {
     @Test func oldPreferencesKeepClipsByDefault() throws {
         let prefs = try JSONDecoder().decode(Preferences.self, from: Data(#"{"keepStats": false}"#.utf8))
         #expect(prefs.keepClips)
+        #expect(!prefs.keepAllClips)  // the last 50 unless asked for all
         #expect(!prefs.keepStats)
     }
 }

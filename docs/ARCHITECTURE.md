@@ -129,7 +129,7 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
   - `FocusContext`: if nothing is focused, the text stays on the clipboard instead of a ⌘V going
     nowhere. Within 30 s of a dictation into the same app, it reads that much text before the
     cursor, to check a spoken fix still applies.
-  - `ClipStore`: the last 50 dictations as 16 kHz WAV, optional.
+  - `ClipStore`: the last 50 dictations (or all, by choice) as 16 kHz WAV, each with a note of the app, what was heard and what was typed. Optional.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
 - **`UI/`**:

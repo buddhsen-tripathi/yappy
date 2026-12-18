@@ -212,7 +212,8 @@ enum SpokenText {
             } else if let k = kind(first, atSentenceStart: false),
                       k == kind(tokens[c - 1], atSentenceStart: c - 1 == 0 || tokens[c - 2].text.last.map { ".!?".contains($0) } == true) {
                 start = c - 1
-            } else if (commaAfterCue || cue.count > 1), !notReplacements.contains(first.word), cue != ["sorry"] || commaAfterCue {
+            } else if breakMark != ".",  // after a full stop, "I mean …" starts a new sentence
+                      (commaAfterCue || cue.count > 1), !notReplacements.contains(first.word), cue != ["sorry"] || commaAfterCue {
                 start = c - 1
             }
             guard let r = start else { c += 1; continue }

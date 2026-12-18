@@ -49,6 +49,9 @@ final class DictationController {
         let dictation: UUID
     }
     private var lastTyped: Typed?
+    /// The current dictation as the speech model heard it, and the one before, for the clip's note.
+    private var heard = ""
+    private var heardAfter: String?
     /// Whether the user touched the keyboard or mouse since `lastTyped` went in, as of the key press.
     private var quietSinceTyped = false
     /// A change Yappy made to the field, while its badge shows: a click puts the old text back.
@@ -395,6 +398,7 @@ final class DictationController {
                     decode after release \((decoded - stopped) / .milliseconds(1), format: .fixed(precision: 0)) ms
                     """)
                 if let focusTask { self.focus = await focusTask.value }
+                (heard, heardAfter) = (transcript.text, lastTyped?.inserted.trimmingCharacters(in: .whitespacesAndNewlines))
                 let routed = router.route(transcript, audio: audio)
                 let parsed = IntentLayer.resolve(routed, context: IntentContext(app: AppProfile.of(bundleID: focus.bundleID),
                                                                               bundleID: focus.bundleID))
@@ -611,8 +615,13 @@ final class DictationController {
         let id = UUID()
         let keepClip = store.prefs.keepClips && !audio.isEmpty
         if keepClip {
+            let limit = store.prefs.keepAllClips ? Int.max : ClipStore.limit
+            let note = ClipStore.Note(app: focus.appName, bundleID: focus.bundleID,
+                                      profile: AppProfile.of(bundleID: focus.bundleID), heard: heard, typed: parsed.text,
+                                      actions: parsed.actions.map { $0.arg.isEmpty ? $0.kind.rawValue : "\($0.kind.rawValue)(\($0.arg))" },
+                                      previous: heardAfter)
             Task.detached(priority: .utility) { [clips] in
-                try? clips.save(audio, sampleRate: AudioSpec.sampleRate, id: id)
+                try? clips.save(audio, sampleRate: AudioSpec.sampleRate, id: id, note: note, limit: limit)
             }
         }
         state.record(.init(id: id, text: text, typed: parsed.text, isCommand: parsed.isCommand, commitMs: ms,

@@ -196,6 +196,10 @@ REPAIRS = [
     ("Um, let's start at noon.", "Let's start at noon."),
     ("I mean it, this is the best plan.", "I mean it, this is the best plan."),
     ("No, I don't think so.", "No, I don't think so."),
+    # After a full stop, "I mean" opens a new sentence (seen in real dictation: the rules ate "reality. I mean").
+    ("Let's make it a reality. I mean dude, you have a free hand.", "Let's make it a reality. I mean dude, you have a free hand."),
+    ("The interface needs to improve. I mean the app interface needs to improve.",
+     "The interface needs to improve. I mean the app interface needs to improve."),
 ]
 
 

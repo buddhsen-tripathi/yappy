@@ -265,9 +265,8 @@ struct CommandRouter: Sendable {
     private static func tokens(_ text: String, pauses: [Double]?) -> [Token] {
         let raw = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let aligned = pauses?.count == raw.count ? pauses : nil  // can't align: text-only rules
-        return raw.enumerated()
-            .map { Token(raw: $1, w: clean($1), pause: aligned?[$0]) }
-            .filter { !$0.w.isEmpty }
+        // Every token stays, even with no letters ("5", "240", "&"): they're typed. Only words match commands.
+        return raw.enumerated().map { Token(raw: $1, w: clean($1), pause: aligned?[$0]) }
     }
 
     private static func join(_ toks: [Token]) -> String { toks.map(\.raw).joined(separator: " ") }

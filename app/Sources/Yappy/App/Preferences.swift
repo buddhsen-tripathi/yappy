@@ -74,6 +74,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var keepStats = true
     /// Keep the audio of recent dictations on this Mac, to replay them and learn from corrections.
     var keepClips = true
+    /// Keep every recording rather than the last `ClipStore.limit`: your own dictations, for training Yappy.
+    var keepAllClips = false
     /// Learn a term when a dictation is corrected right after it lands.
     var learnFromEdits = true
     /// Languages the user speaks besides English (`SpokenLanguage` codes). English is always on.
@@ -105,6 +107,7 @@ struct Preferences: Codable, Equatable, Sendable {
         shareFocusContext = try c.decodeIfPresent(Bool.self, forKey: .shareFocusContext) ?? d.shareFocusContext
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         keepClips = try c.decodeIfPresent(Bool.self, forKey: .keepClips) ?? d.keepClips
+        keepAllClips = try c.decodeIfPresent(Bool.self, forKey: .keepAllClips) ?? d.keepAllClips
         learnFromEdits = try c.decodeIfPresent(Bool.self, forKey: .learnFromEdits) ?? d.learnFromEdits
         if let codes = try c.decodeIfPresent([String].self, forKey: .languages) {
             languages = codes.filter { SpokenLanguage.byCode[$0] != nil }

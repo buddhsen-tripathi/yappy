@@ -254,8 +254,14 @@ private struct PrivacySettings: View {
                 SettingsRow("Keep insights", subtitle: "Counts only, never your words") {
                     Toggle("Keep insights", isOn: $store.prefs.keepStats).labelsHidden()
                 }
-                SettingsRow("Keep the last \(ClipStore.limit) recordings") {
-                    Toggle("Keep recordings", isOn: $store.prefs.keepClips).labelsHidden()
+                SettingsRow("Keep recordings") {
+                    Picker("Keep recordings", selection: keptClips) {
+                        Text("Off").tag(0)
+                        Text("Last \(ClipStore.limit)").tag(ClipStore.limit)
+                        Text("All").tag(Int.max)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
                 }
                 SettingsRow("Learn from your fixes") {
                     Toggle("Learn from your fixes", isOn: $store.prefs.learnFromEdits).labelsHidden()
@@ -306,6 +312,17 @@ private struct PrivacySettings: View {
             correctionCount = history.learner.loggedCount
         }
         .onChange(of: store.prefs.keepClips) { refreshClips() }
+        .onChange(of: store.prefs.keepAllClips) { refreshClips() }
+    }
+
+    /// Off, the last `ClipStore.limit`, or all of them.
+    private var keptClips: Binding<Int> {
+        Binding {
+            store.prefs.keepClips ? (store.prefs.keepAllClips ? .max : ClipStore.limit) : 0
+        } set: { kept in
+            store.prefs.keepClips = kept > 0
+            store.prefs.keepAllClips = kept == .max
+        }
     }
 
     private var clipSummary: String {

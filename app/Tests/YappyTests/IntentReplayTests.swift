@@ -46,7 +46,9 @@ struct IntentReplayTests {
     }
 
     static let examples: [Example] = {
-        guard let url = Bundle.module.url(forResource: "intent_eval", withExtension: "jsonl", subdirectory: "Fixtures"),
+        // YAPPY_REPLAY_IN: another set in the same format, e.g. your own clips (`python -m yappy.intent.clips`).
+        let other = ProcessInfo.processInfo.environment["YAPPY_REPLAY_IN"].map { URL(filePath: $0) }
+        guard let url = other ?? Bundle.module.url(forResource: "intent_eval", withExtension: "jsonl", subdirectory: "Fixtures"),
               let data = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return data.split(separator: "\n").compactMap { try? JSONDecoder().decode(Example.self, from: Data($0.utf8)) }
     }()
@@ -83,7 +85,9 @@ struct IntentReplayTests {
         return Prediction(id: ex.id, text: text, actions: actions, latency_ms: (ContinuousClock.now - start) / .milliseconds(1))
     }
 
-    @Test func examplesLoaded() { #expect(Self.examples.count > 200) }
+    @Test func examplesLoaded() {
+        #expect(Self.examples.count > (ProcessInfo.processInfo.environment["YAPPY_REPLAY_IN"] == nil ? 200 : 0))
+    }
 
     @Test(arguments: examples.filter { $0.expect == "legacy" }.map(\.id))
     func legacyBehaviourHolds(_ id: String) async throws {

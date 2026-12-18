@@ -1,9 +1,22 @@
 import Foundation
 
 /// Recent dictation audio, kept on this Mac only so a dictation can be replayed (and a correction
-/// paired with what was actually said). One 16 kHz mono 16-bit WAV per dictation, named by its id;
-/// only the newest `limit` are kept.
+/// paired with what was actually said). One 16 kHz mono 16-bit WAV per dictation, named by its id,
+/// with a `Note` beside it saying where it was said and what came of it; only the newest `limit` are kept.
 struct ClipStore: Sendable {
+    /// What the speech model heard and what Yappy did with it: with the audio, a ready-made example
+    /// for the understanding model's eval (`python -m yappy.intent` reads these).
+    struct Note: Codable, Equatable, Sendable {
+        var at = Date()
+        var app: String?
+        var bundleID: String?
+        var profile: AppProfile = .other  // how Yappy read the app: chat, mail, terminal, other
+        var heard: String
+        var typed: String
+        var actions: [String]
+        var previous: String?  // the dictation just before, while it could still be changed by voice
+    }
+
     static let limit = 50
 
     let directory: URL
@@ -21,23 +34,47 @@ struct ClipStore: Sendable {
         directory.appending(path: "\(id.uuidString).wav")
     }
 
+    func noteURL(for id: UUID) -> URL {
+        directory.appending(path: "\(id.uuidString).json")
+    }
+
+    func note(for id: UUID) -> Note? {
+        guard let data = try? Data(contentsOf: noteURL(for: id)) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Note.self, from: data)
+    }
+
     func contains(_ id: UUID) -> Bool {
         FileManager.default.fileExists(atPath: url(for: id).path(percentEncoded: false))
     }
 
     /// Writes the clip, then drops the oldest beyond `limit`.
-    func save(_ samples: [Float], sampleRate: Int, id: UUID, limit: Int = ClipStore.limit) throws {
+    func save(_ samples: [Float], sampleRate: Int, id: UUID, note: Note? = nil, limit: Int = ClipStore.limit) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Self.wav(samples, sampleRate: sampleRate).write(to: url(for: id), options: .atomic)
+        if let note {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            try encoder.encode(note).write(to: noteURL(for: id), options: .atomic)
+        }
         prune(keeping: limit)
     }
 
     func delete(_ id: UUID) {
         try? FileManager.default.removeItem(at: url(for: id))
+        try? FileManager.default.removeItem(at: noteURL(for: id))
     }
 
     func clear() {
-        for file in files() { try? FileManager.default.removeItem(at: file.url) }
+        for file in files() { remove(file.url) }
+    }
+
+    /// A clip and its note.
+    private func remove(_ wav: URL) {
+        try? FileManager.default.removeItem(at: wav)
+        try? FileManager.default.removeItem(at: wav.deletingPathExtension().appendingPathExtension("json"))
     }
 
     /// How many clips there are and their total size, for Settings.
@@ -49,7 +86,7 @@ struct ClipStore: Sendable {
     /// Keeps the `limit` newest clips.
     func prune(keeping limit: Int) {
         for file in files().sorted(by: { $0.date > $1.date }).dropFirst(max(0, limit)) {
-            try? FileManager.default.removeItem(at: file.url)
+            remove(file.url)
         }
     }
 

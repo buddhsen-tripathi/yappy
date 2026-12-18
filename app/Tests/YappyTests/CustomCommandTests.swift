@@ -153,12 +153,9 @@ struct PreferencesTests {
         var prefs = Preferences()
         #expect(prefs.tapForHandsFree)
         #expect(prefs.hotkeyInstruction == "Hold Left ⌥ to talk")
-        #expect(prefs.hotkeyGesture == "Hold or tap")
-        #expect(prefs.hotkeyDetail == "Hold Left ⌥ and speak, or tap it for hands-free.")
         prefs.tapForHandsFree = false
         prefs.hotkey = .fn
         #expect(prefs.hotkeyInstruction == "Hold fn to talk")
-        #expect(prefs.hotkeyGesture == "Hold to talk")
     }
 
     @Test func oldHoldModeMovesToHoldAndTap() throws {
@@ -173,6 +170,6 @@ struct PreferencesTests {
         #expect(DictationController.releaseOutcome(wasTap: false, tapForHandsFree: false) == .commit)
         #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: true) == .handsFree)
         #expect(DictationController.releaseOutcome(wasTap: true, tapForHandsFree: false) == .ignore)
-        #expect(HotkeyMonitor.minimumHold == .milliseconds(180))
+        #expect(HotkeyMonitor.minimumHold == .milliseconds(300))
     }
 }

@@ -304,6 +304,22 @@
   }
  },
  {
+  "text": "Meet at 5 pm",
+  "pauses": null,
+  "expect": {
+   "text": "Meet at 5 pm",
+   "actions": []
+  }
+ },
+ {
+  "text": "Tom & Jerry",
+  "pauses": null,
+  "expect": {
+   "text": "Tom & Jerry",
+   "actions": []
+  }
+ },
+ {
   "text": "Press enter.",
   "pauses": null,
   "expect": {
@@ -786,6 +802,74 @@
   "pauses": null,
   "expect": {
    "text": "I need to present",
+   "actions": []
+  }
+ },
+ {
+  "text": "Meet at 5 pm. Press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "Meet at 5 pm",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Tom & Jerry. Press enter.",
+  "pauses": null,
+  "expect": {
+   "text": "Tom & Jerry",
+   "actions": [
+    {
+     "kind": "press_key",
+     "arg": "enter"
+    }
+   ]
+  }
+ },
+ {
+  "text": "Yappy, what's 15% of 240?",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "ask",
+     "arg": "what's 15% of 240?"
+    }
+   ]
+  }
+ },
+ {
+  "text": "what's 15% of 240?",
+  "pauses": null,
+  "expect": {
+   "text": "what's 15% of 240?",
+   "actions": []
+  }
+ },
+ {
+  "text": "Yappy, rewrite this as 3 bullets",
+  "pauses": null,
+  "expect": {
+   "text": "",
+   "actions": [
+    {
+     "kind": "rewrite",
+     "arg": "rewrite this as 3 bullets"
+    }
+   ]
+  }
+ },
+ {
+  "text": "rewrite this as 3 bullets",
+  "pauses": null,
+  "expect": {
+   "text": "rewrite this as 3 bullets",
    "actions": []
   }
  },

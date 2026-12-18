@@ -10,8 +10,10 @@ enum CommandKind: String, Sendable, Codable {
     case ask  // arg: question for the local model
     case rewrite  // arg: instruction ("make it formal", ...)
     case custom  // arg: a `CustomCommand` id (app only, not in commands.py)
+    case send  // arg: a `SendKey`; from the intent layer, not the router
+    case fix  // arg: "old → new"; a spoken correction to the last dictation (app only)
 
-    /// Commands handled by the assistant card rather than by typing.
+    /// "Yappy, …" requests: answered in the notch, searched or rewritten rather than typed.
     var isAssistant: Bool { self == .search || self == .ask || self == .rewrite }
 }
 
@@ -263,9 +265,8 @@ struct CommandRouter: Sendable {
     private static func tokens(_ text: String, pauses: [Double]?) -> [Token] {
         let raw = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let aligned = pauses?.count == raw.count ? pauses : nil  // can't align: text-only rules
-        return raw.enumerated()
-            .map { Token(raw: $1, w: clean($1), pause: aligned?[$0]) }
-            .filter { !$0.w.isEmpty }
+        // Every token stays, even with no letters ("5", "240", "&"): they're typed. Only words match commands.
+        return raw.enumerated().map { Token(raw: $1, w: clean($1), pause: aligned?[$0]) }
     }
 
     private static func join(_ toks: [Token]) -> String { toks.map(\.raw).joined(separator: " ") }

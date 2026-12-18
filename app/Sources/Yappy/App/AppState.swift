@@ -9,7 +9,8 @@ final class AppState {
         case listening
         case transcribing
         case acting(ActionBadge)
-        case answering(AnswerCard)
+        /// A spoken question's answer in the notch; the words are in `answer`.
+        case answering
         case error(String)
 
         var isBusy: Bool { self == .listening || self == .transcribing }
@@ -35,7 +36,7 @@ final class AppState {
         /// The dictated words alone, without command summaries: what Copy takes.
         var typed = ""
         let isCommand: Bool
-        let commitMs: Int  // audio stop -> text in the app
+        let commitMs: Int  // key up -> text in the app
         var app: String?  // where it went
         var bundleID: String?
         var words = 0  // dictated words (commands don't count)
@@ -54,12 +55,19 @@ final class AppState {
     /// Folder of the loaded model bundle.
     var modelPath: String?
     var download: Download?
+    /// A newer version on heyyappy.com, if there is one (`UpdateCheck`).
+    var update: String?
+    var updateCheckedAt: Date?
     /// Starts (or retries) the model download; set by the dictation controller.
     @ObservationIgnored var requestModelDownload: @MainActor () -> Void = {}
     private(set) var history: [Dictation] = []
     /// Recent microphone levels (linear RMS), newest last, for the waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: AppState.levelCount)
 
+    /// Words decoded so far in this dictation, phrase by phrase, before any formatting.
+    var liveText = ""
+    /// The answer being shown (or streamed) while `phase` is `.answering`.
+    var answer = Answer()
     /// Listening hands-free (toggle mode): the pill shows how to finish.
     var isHandsFree = false
     /// A shortcut recorder is listening for keys: push-to-talk stands down.
@@ -78,7 +86,10 @@ final class AppState {
     func transition(to next: Phase) -> Bool {
         guard Self.allows(from: phase, to: next) else { return false }
         phase = next
-        if next == .listening { levels = Array(repeating: 0, count: Self.levelCount) }
+        if next == .listening {
+            levels = Array(repeating: 0, count: Self.levelCount)
+            liveText = ""
+        }
         if next != .listening { isHandsFree = false }
         return true
     }
@@ -91,6 +102,7 @@ final class AppState {
         case (.idle, .listening), (.acting, .listening), (.answering, .listening), (.error, .listening): true
         case (.listening, .transcribing): true
         case (.transcribing, .acting), (.transcribing, .answering): true
+        case (.acting, .acting): true  // a click on Undo confirms with a new badge
         default: false
         }
     }
@@ -135,6 +147,8 @@ final class AppState {
 struct ActionBadge: Equatable, Sendable {
     let symbol: String  // SF Symbol
     let label: String
+    /// A click takes it back (a correction Yappy made to the last dictation).
+    var canUndo = false
 
     init(_ action: CommandAction) {
         switch action.kind {
@@ -156,21 +170,24 @@ struct ActionBadge: Equatable, Sendable {
         case .deleteLast: (symbol, label) = ("delete.backward", "Scratched")
         case .undo: (symbol, label) = ("arrow.uturn.backward", "Undo")
         case .custom: (symbol, label) = ("sparkle", "Command")
+        case .send: (symbol, label) = ("paperplane.fill", "Sent")
+        case .fix: (symbol, label) = ("pencil.line", "Fixed")
         case .search: (symbol, label) = ("magnifyingglass", "Search")
         case .ask: (symbol, label) = ("sparkles", "Ask")
         case .rewrite: (symbol, label) = ("wand.and.stars", "Rewrite")
         }
     }
 
-    init(symbol: String, label: String) {
+    init(symbol: String, label: String, canUndo: Bool = false) {
         self.symbol = symbol
         self.label = label
+        self.canUndo = canUndo
     }
 }
 
-/// What the assistant card shows for a "Yappy ..." command.
-struct AnswerCard: Equatable, Sendable {
-    let intent: CommandKind
-    let query: String
-    let context: FocusContext
+/// A question asked out loud ("Yappy, what's 15% of 240?") and the on-device model's answer.
+struct Answer: Equatable, Sendable {
+    var question = ""
+    var text = ""
+    var isDone = false
 }

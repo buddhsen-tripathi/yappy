@@ -239,8 +239,8 @@ def _tokens(text: str, pauses: list[float] | None = None) -> list[_Tok]:
     raw = text.split()
     if pauses is not None and len(pauses) != len(raw):
         pauses = None  # can't align; fall back to text-only rules
-    toks = [_Tok(m, _clean(m), pauses[i] if pauses else None) for i, m in enumerate(raw)]
-    return [t for t in toks if t.w]
+    # Every token stays, even with no letters ("5", "240", "&"): they're typed. Only words match commands.
+    return [_Tok(m, _clean(m), pauses[i] if pauses else None) for i, m in enumerate(raw)]
 
 
 def _join(toks: list[_Tok]) -> str:

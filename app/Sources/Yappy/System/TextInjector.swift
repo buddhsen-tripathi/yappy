@@ -72,6 +72,21 @@ final class TextInjector {
         lastInsertedLength = 0
     }
 
+    /// Turns `old`, just typed and still before the cursor, into `new`: backspaces over the part that
+    /// changes and pastes the rest, so a one-word fix doesn't retype the sentence.
+    func replace(_ old: String, with new: String) {
+        let edit = Self.tailEdit(from: old, to: new)
+        for _ in 0..<edit.delete { post(Key.backspace.code, flags: []) }
+        insert(edit.insert)
+        lastInsertedLength = new.count
+    }
+
+    /// How many characters to delete from the end of `old`, and what to type after, to get `new`.
+    nonisolated static func tailEdit(from old: String, to new: String) -> (delete: Int, insert: String) {
+        let shared = zip(old, new).prefix { $0 == $1 }.count
+        return (old.count - shared, String(new.dropFirst(shared)))
+    }
+
     /// Key down + up with explicit flags, so a modifier still held can't turn Return into ⌥-Return.
     private func post(_ code: CGKeyCode, flags: CGEventFlags) {
         let source = CGEventSource(stateID: .hidSystemState)

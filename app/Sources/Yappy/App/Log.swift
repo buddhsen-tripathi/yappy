@@ -6,4 +6,5 @@ import os
 enum Log {
     static let audio = Logger(subsystem: "dev.yappy.app", category: "audio")
     static let dictation = Logger(subsystem: "dev.yappy.app", category: "dictation")
+    static let app = Logger(subsystem: "dev.yappy.app", category: "app")
 }

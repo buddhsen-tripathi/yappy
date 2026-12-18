@@ -111,6 +111,14 @@ struct UISnapshots {
         }
     }
 
+    @Test func updateAvailable() throws {
+        try shoot("popover-update", size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
+            MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
+        }, setup: { $0.state.update = "0.1.3" })
+        try shoot("main-home-update", size: NSSize(width: 1080, height: 720), { _ in MainWindow() },
+                  setup: { $0.state.update = "0.1.3" })
+    }
+
     @Test func pill() throws {
         let phases: [(String, AppState.Phase)] = [("listening", .listening), ("transcribing", .transcribing),
                                                   ("badge", .acting(ActionBadge(symbol: "return", label: "Enter"))),
@@ -127,13 +135,45 @@ struct UISnapshots {
         }
     }
 
-    @Test func answerCard() throws {
-        try shoot("answer", size: NSSize(width: 480, height: 360), { w in AnswerHUDView(state: w.state, onClose: {}) },
-                  setup: { w in
-                      _ = w.state.transition(to: .listening)
-                      _ = w.state.transition(to: .transcribing)
-                      _ = w.state.transition(to: .answering(AnswerCard(intent: .ask, query: "what did Maria say about the deadline",
-                                                                       context: FocusContext.empty)))
-                  })
+    @Test func notchIsland() throws {
+        let notch = NotchMetrics(width: 186, height: 32)
+        let said = "Can we move the Kubernetes review to Thursday? Olumide is out on Monday"
+        let cases: [(String, [AppState.Phase], Bool, String)] = [
+            ("hold", [.listening], false, ""),
+            ("hold-words", [.listening], false, said),
+            ("handsfree", [.listening], true, ""),
+            ("transcribing", [.listening, .transcribing], false, said),
+            ("badge", [.listening, .transcribing, .acting(ActionBadge(symbol: "return", label: "Enter"))], false, ""),
+            ("error", [.error("Microphone access needed")], false, ""),
+            ("undo", [.listening, .transcribing, .acting(ActionBadge(symbol: "pencil.line", label: "Fixed", canUndo: true))],
+             false, ""),
+            ("thinking", [.listening, .transcribing, .answering], false, ""),
+            ("answer", [.listening, .transcribing, .answering], false,
+             "Fifteen percent of 240 is 36. Add it to the bill and you pay 276 in total, or split two ways, 138 each."),
+        ]
+        for (name, phases, handsFree, text) in cases {
+            try shoot("notch-\(name)", size: NSSize(width: 640, height: 200), { w in
+                let layout = NotchLayout()
+                layout.notch = notch
+                return ZStack(alignment: .top) {
+                    // A menu bar with the camera notch in it, to judge the island against the real thing.
+                    VStack(spacing: 0) {
+                        Color(white: 0.82).frame(height: notch.height)
+                        Color(white: 0.55)
+                    }
+                    Color.black.frame(width: notch.width, height: notch.height)
+                        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
+                    NotchIslandView(state: w.state, store: w.store, layout: layout)
+                }
+            }, setup: { w in
+                for phase in phases { _ = w.state.transition(to: phase) }
+                w.state.isHandsFree = handsFree
+                if phases.last == .answering {
+                    w.state.answer = Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
+                } else {
+                    w.state.liveText = text
+                }
+            })
+        }
     }
 }

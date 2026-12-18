@@ -201,3 +201,15 @@ def test_presenter_after_pause_is_press_enter():
 
 def test_present_without_pause_stays_text():
     assert parse("I need to present", [0, 0, 0, 0.05]).actions == []
+
+
+# --- words without letters are still typed -----------------------------------
+
+def test_numbers_survive_a_command():
+    assert parse("Meet at 5 pm. Press enter.").text == "Meet at 5 pm"
+    assert parse("Tom & Jerry. Press enter.").text == "Tom & Jerry"
+
+
+def test_numbers_reach_the_question():
+    assert parse("Yappy, what's 15% of 240?").actions == [Action(Kind.ASK, "what's 15% of 240?")]
+    assert parse("Yappy, rewrite this as 3 bullets").actions == [Action(Kind.REWRITE, "rewrite this as 3 bullets")]

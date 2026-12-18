@@ -58,13 +58,11 @@ enum Theme {
         static let row: CGFloat = 10
         static let bento: CGFloat = 14
         static let modal: CGFloat = 16
-        static let card: CGFloat = 22  // floating HUD card
     }
 
     enum Size {
         static let pillHeight: CGFloat = 40
         static let popoverWidth: CGFloat = 340
-        static let cardWidth: CGFloat = 440
         static let rail: CGFloat = 54
         static let railExpanded: CGFloat = 196
         /// Where the title strip's own controls start, clear of the traffic lights.
@@ -81,7 +79,6 @@ enum Theme {
         static let modalTitle = Font.system(size: 26, weight: .regular, design: .serif)
         static let cardTitle = Font.system(size: 22, weight: .regular, design: .serif)
         static let hero = Font.system(size: 30, weight: .regular, design: .serif)
-        static let query = Font.system(size: 20, weight: .regular, design: .serif)
 
         // SF Pro for everything you read or operate.
         static let brand = Font.system(size: 15, weight: .semibold)
@@ -144,30 +141,6 @@ extension Preferences.AppTheme {
         case .system: nil
         case .light: .light
         case .dark: .dark
-        }
-    }
-}
-
-// MARK: Glass
-
-extension View {
-    /// Frosted glass in `shape`: Liquid Glass on macOS 26+, a behind-window blur with a hairline before.
-    func yappyGlass<S: InsettableShape>(in shape: S) -> some View {
-        modifier(GlassSurface(shape: shape))
-    }
-}
-
-private struct GlassSurface<S: InsettableShape>: ViewModifier {
-    let shape: S
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content
-                .background(VisualEffect(material: .hudWindow).clipShape(shape))
-                .overlay(shape.strokeBorder(Theme.Palette.hairline, lineWidth: 1))
         }
     }
 }

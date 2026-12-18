@@ -43,5 +43,5 @@ struct ModelSetup: View {
         .animation(Theme.Motion.fade, value: state.download)
     }
 
-    static func mb(_ bytes: Int64) -> String { "\(bytes / 1_000_000) MB" }
+    static func mb(_ bytes: Int64) -> String { "\((bytes + 500_000) / 1_000_000) MB" }
 }

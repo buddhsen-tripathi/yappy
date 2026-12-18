@@ -1,0 +1,702 @@
+[
+ {
+  "said": "Okay, press enter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "Okay",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": "the user's own example: a comma, no pause, in a chat app"
+ },
+ {
+  "said": "Okay, press enter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "other",
+  "bundle": null,
+  "text": "Okay, press enter.",
+  "actions": [],
+  "why": "outside chat a comma isn't enough"
+ },
+ {
+  "said": "Sounds good. Press enter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "other",
+  "bundle": null,
+  "text": "Sounds good.",
+  "actions": [
+   {
+    "kind": "press_key",
+    "arg": "enter"
+   }
+  ],
+  "why": "a sentence end is a break anywhere"
+ },
+ {
+  "said": "Sounds good. Press enter.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "Sounds good",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": "Enter after a message sends it in chat"
+ },
+ {
+  "said": "To submit the form you just press enter.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "To submit the form you just press enter.",
+  "actions": [],
+  "why": "part of the sentence"
+ },
+ {
+  "said": "See you at five, send it.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "See you at five",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": ""
+ },
+ {
+  "said": "See you at five, send it.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "other",
+  "bundle": null,
+  "text": "See you at five, send it.",
+  "actions": [],
+  "why": "send it in a document is words"
+ },
+ {
+  "said": "Thanks for the update. Send it.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "mail",
+  "bundle": "com.apple.mail",
+  "text": "Thanks for the update.",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "cmd-shift-d"
+   }
+  ],
+  "why": "Mail's own send shortcut"
+ },
+ {
+  "said": "Thanks for the update. Send it.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "mail",
+  "bundle": "com.microsoft.Outlook",
+  "text": "Thanks for the update.",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "cmd-enter"
+   }
+  ],
+  "why": ""
+ },
+ {
+  "said": "Press enter.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "",
+  "actions": [
+   {
+    "kind": "press_key",
+    "arg": "enter"
+   }
+  ],
+  "why": "Enter alone stays a key press"
+ },
+ {
+  "said": "Send it.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": ""
+ },
+ {
+  "said": "I'll send it tomorrow.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "I'll send it tomorrow.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Can you send it?",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "Can you send it?",
+  "actions": [],
+  "why": "a question about sending"
+ },
+ {
+  "said": "Are you free tomorrow question mark, send it.",
+  "pauses": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "app": "chat",
+  "bundle": null,
+  "text": "Are you free tomorrow?",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": ""
+ },
+ {
+  "said": "Sounds good thumbs up emoji. Press enter.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "Sounds good 👍",
+  "actions": [
+   {
+    "kind": "send",
+    "arg": "enter"
+   }
+  ],
+  "why": ""
+ },
+ {
+  "said": "Are you coming to the party question mark.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Are you coming to the party?",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "What's a question mark called in Spanish?",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "What's a question mark called in Spanish?",
+  "actions": [],
+  "why": "talking about it"
+ },
+ {
+  "said": "That's amazing exclamation mark",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "That's amazing!",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "That's amazing exclamation point.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "That's amazing!",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Hi Sam comma how are you question mark",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Hi Sam, how are you?",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Hi Sam, comma, how are you?",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Hi Sam, how are you?",
+  "actions": [],
+  "why": "the model already wrote the comma"
+ },
+ {
+  "said": "Thanks comma Maria.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Thanks, Maria.",
+  "actions": [],
+  "why": "a name after a comma keeps its capital"
+ },
+ {
+  "said": "I need three things colon milk, eggs and bread.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I need three things: milk, eggs and bread.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Let me think dot dot dot okay.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Let me think… okay.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Comma separated values are easy.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Comma separated values are easy.",
+  "actions": [],
+  "why": "a noun at the start"
+ },
+ {
+  "said": "The meeting ran for a long period of time.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "The meeting ran for a long period of time.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Send me the file by Friday period",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Send me the file by Friday.",
+  "actions": [],
+  "why": "period only at the very end"
+ },
+ {
+  "said": "Use a comma here.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Use a comma here.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Question mark.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "?",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Is it done question mark great exclamation mark",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Is it done? Great!",
+  "actions": [],
+  "why": "the next sentence starts with a capital"
+ },
+ {
+  "said": "Put a semicolon there.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Put a semicolon there.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "It works full stop thanks.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "It works. Thanks.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "That's great thumbs up emoji",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "That's great 👍",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "That's great, thumbs up emoji.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "That's great 👍",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Happy birthday Sam heart emoji!",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Happy birthday Sam ❤️!",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "We shipped it fire emoji fire emoji",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "We shipped it 🔥 🔥",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Crying laughing emoji",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "😂",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "I love this rocket emoji.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I love this 🚀",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Add a heart emoji.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Add a ❤️",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "What does the heart emoji mean?",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "What does the heart emoji mean?",
+  "actions": [],
+  "why": "talking about it"
+ },
+ {
+  "said": "The emoji keyboard is hidden.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "The emoji keyboard is hidden.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Um, I think we should go.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I think we should go.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "So, uh, we can start at noon.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "So, we can start at noon.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "I think, um.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I think.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Uh so the plan is done.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "So the plan is done.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "The umbrella is by the door.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "The umbrella is by the door.",
+  "actions": [],
+  "why": "not a filler"
+ },
+ {
+  "said": "Let's meet at noon.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Let's meet at noon.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "The new line of products launches on Monday.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "The new line of products launches on Monday.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Happy birthday Sam, see you tonight.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "Happy birthday Sam, see you tonight.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Yappy, search the contract from Warsaw.",
+  "pauses": null,
+  "app": "chat",
+  "bundle": null,
+  "text": "",
+  "actions": [
+   {
+    "kind": "search",
+    "arg": "the contract from Warsaw"
+   }
+  ],
+  "why": "router commands pass through"
+ },
+ {
+  "said": "Let's meet on Tuesday, sorry, Thursday at noon.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Let's meet on Thursday at noon.",
+  "actions": [],
+  "why": "self-correction: same kind of word"
+ },
+ {
+  "said": "Send it to Maria, I mean Mariam, by Friday.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Send it to Mariam, by Friday.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "We need three, no wait, four chairs.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "We need four chairs.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Go to the store, sorry, the bank.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Go to the bank.",
+  "actions": [],
+  "why": "anchored on a repeated word"
+ },
+ {
+  "said": "Bring the laptop, sorry, the charger.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Bring the charger.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "The call is at 3, sorry, 4 pm.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "The call is at 4 pm.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "I think, no wait, I know it works.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I know it works.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "I'm late, sorry about that.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "I'm late, sorry about that.",
+  "actions": [],
+  "why": "an apology, not a correction"
+ },
+ {
+  "said": "Sorry, I missed your call.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Sorry, I missed your call.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Thanks, I mean it.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Thanks, I mean it.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Actually I think the plan is fine.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Actually I think the plan is fine.",
+  "actions": [],
+  "why": "the model dropped words here; rules don't"
+ },
+ {
+  "said": "No, I don't think so.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "No, I don't think so.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "It's the second, I mean the third door.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "It's the third door.",
+  "actions": [],
+  "why": ""
+ },
+ {
+  "said": "Call me in May, sorry, June.",
+  "pauses": null,
+  "app": "other",
+  "bundle": null,
+  "text": "Call me in June.",
+  "actions": [],
+  "why": ""
+ }
+]

@@ -8,16 +8,16 @@ import { links } from "../links";
 
 // Each feature row shows a real window of the app (rendered by app/Tests/YappyTests/UISnapshots.swift).
 const features = [
-  { label: "Learning", title: "Learns from your fixes", caption: "Fix a misheard name once and Yappy spells it right from then on.", screenshot: "vocabulary", alt: "Yappy's vocabulary, with two words learned from fixes" },
+  { label: "Learning", title: "Learns from your fixes", caption: "Fix a misheard name once and Yappy learns it.", screenshot: "vocabulary", alt: "Yappy's vocabulary, with two words learned from fixes" },
   { label: "Commands", title: "Commands, built in or your own", caption: "Say “press enter”, or teach it “ship it” for ⌘↩.", screenshot: "commands", alt: "Yappy's commands: your own phrases and the built-in ones" },
 ];
 
 const faq = [
   ["Does it work in my apps?", "Anywhere you can paste text, from Mail to your code editor."],
-  ["What if it gets a word wrong?", "Fix it once and Yappy spells it right after that."],
+  ["What if it gets a word wrong?", "Fix it once and Yappy learns the word."],
   ["Does it work offline?", "Yes, once the 468 MB model has downloaded."],
   ["Will it run on my Mac?", "It needs Apple Silicon and macOS 15 or later."],
-  ["Does it understand other languages?", "Yes, if you turn off English only in Settings, though only English is fine-tuned."],
+  ["Does it understand other languages?", "Add any of 13 European languages in Settings, and Yappy picks the one you speak."],
 ];
 ---
 
@@ -87,15 +87,15 @@ const faq = [
         </article>
         <a class="card-link" href="/model">
           <div class="preview backdrop"><div class="frosted centered">
-            <p class="error-rate"><span>25.3%</span>→<b>14.5%</b></p>
+            <p class="error-rate"><span>59.7%</span>→<b>74.0%</b></p>
           </div></div>
           <h3>Its own model <span class="arrow">→</span></h3>
-          <p>Fewer words wrong on accented English.</p>
+          <p>More of your voice commands understood.</p>
         </a>
         <a class="card-link" href={links.repo}>
           <div class="preview backdrop"><div class="frosted terminal">
-            <p><span>$</span> git clone github.com/buddhsen-tripathi/yappy</p>
-            <p><span>$</span> ./app/run.sh</p>
+            <p><span>$</span> git clone https://github.com/<wbr /><b>buddhsen-tripathi/yappy</b></p>
+            <p><span>$</span> cd yappy && ./app/run.sh</p>
           </div></div>
           <h3>Open source <span class="arrow">→</span></h3>
           <p>Read every line of it on GitHub.</p>
@@ -191,8 +191,10 @@ const faq = [
   .error-rate span { font-size: 28px; font-weight: 500; letter-spacing: -0.03em; }
   .error-rate b { font-size: 38px; font-weight: 650; letter-spacing: -0.03em; color: var(--accent); }
   .terminal { padding: 18px; align-self: center; font: 12.5px/1.9 var(--mono); color: var(--ink); overflow: hidden; }
-  .terminal p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 12.5px; }
+  .terminal p { margin: 0; color: var(--ink); font-size: 12.5px; line-height: 1.6; }
+  .terminal p + p { margin-top: 6px; }
   .terminal span { color: var(--accent); }
+  .terminal b { font-weight: inherit; white-space: nowrap; }
 
   /* The closing card. */
   .closing { padding: 0 0 120px; }

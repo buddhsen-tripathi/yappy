@@ -120,3 +120,20 @@ phantom "yappy" insertions in dictation don't increase.
 Accent Archive (CC BY-NC-SA 2.0, eval only), and `command_clips.py` can render clips with macOS voices
 (Apple licence: personal, non-commercial). They are for lab comparisons: `mix --commercial-only`
 refuses every row from them, and a model trained on them can't be released.
+
+## Understanding model (in progress)
+
+A ~30M-parameter text encoder that labels each word (keep or delete, punctuation, capital) and
+routes the utterance (dictate, command, ask, search, rewrite, correct). It reads the transcript, not audio.
+
+* `src/yappy/intent/schema.py`: the example format; `seed.py` builds `intent_eval.jsonl` from the app's fixtures.
+* `src/yappy/intent/eval.py`: scores predictions. The rules' predictions come from
+  `YAPPY_REPLAY_OUT=/tmp/replay.jsonl swift test --filter IntentReplay`.
+* `train/export_intent.py`: CoreML at fixed lengths, with parity and timing. Runs on the Mac.
+
+Smoke test, random heads, M-series Neural Engine, FP16:
+
+| encoder | params | size | L=64 p95 | L=128 p95 | tokens for the sample |
+|---|---|---|---|---|---|
+| `jhu-clsp/ettin-encoder-32m` | 31.9M | 64 MB | 0.71 ms | 0.84 ms | 21 |
+| `dbmdz/bert-small-historic-multilingual-cased` | 29.5M | 58 MB | 0.56 ms | 0.79 ms | 29 |

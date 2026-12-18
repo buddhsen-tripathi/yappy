@@ -25,11 +25,19 @@ This repository holds both halves:
 
 - **Push to talk.** Hold Left ⌥ (or another key) and speak. Tap it instead for hands-free, and
   tap again to finish.
+- **In the notch.** On a MacBook, Yappy grows out of the camera notch while it listens and shows
+  the words as they come. Other screens get a small floating pill.
 - **Types where you are.** Text goes into the focused field with a clipboard-preserving paste. If
-  nothing is focused, it stays on the clipboard and the pill says so.
+  nothing is focused, it stays on the clipboard and Yappy says so.
+- **Reads what you meant.** Say "question mark", "comma" or "thumbs up emoji" and get the symbol.
+  "Tuesday, sorry, Thursday" types Thursday. "Press enter" sends in chat apps and mail.
 - **Voice commands at the end of a sentence:** "… press enter", "new paragraph", "scratch that",
-  plus your own custom commands (shortcuts, snippets, apps, links). "Yappy, …" opens a card for
-  search and assistant requests.
+  plus your own custom commands (shortcuts, snippets, apps, links).
+- **Change it by voice.** Right after a dictation, say "change Maria to Mariam", "Thursday, not
+  Tuesday", "actually, make that four" or "make it shorter". Click Yappy to undo.
+- **"Yappy, …"** asks Apple's on-device model (macOS 26 with Apple Intelligence): answers appear
+  in the notch, "Yappy, search …" opens a web search, and "Yappy, make it more formal" rewrites
+  the selection or what you just said.
 - **Your vocabulary.** Names and jargon you add are boosted while decoding, live.
 - **Learns from your fixes.** Correct a word or two right after dictating, or use Fix on a
   history row, and Yappy adds the term to your vocabulary. It never leaves your Mac.
@@ -40,7 +48,7 @@ This repository holds both halves:
 Requirements: macOS 15 or later, Apple Silicon, and 450–600 MB of disk for the model.
 
 ```bash
-hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (446 MB)
+hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (468 MB)
 mkdir -p exports && mv models/coreml/yappy-0.1-beta-coreml exports/
 app/run.sh                    # build, sign and launch (looks for exports/yappy-0.1-beta-coreml)
 app/run.sh --package          # the release .dmg (~5 MB; the app downloads the model on first run). Signed
@@ -55,13 +63,17 @@ under the name `yappy-0.1-beta-coreml`.
 
 ### Privacy
 
-- No analytics or accounts. The only connection Yappy makes is downloading its speech model once,
-  from models.heyyappy.com, when you ask; every file is checked against a SHA-256 pinned in the app
-  (`ModelRelease+Current.swift`). After that it works offline. The model, your vocabulary, history, optional audio
+- No analytics or accounts. Yappy downloads its speech model once, from models.heyyappy.com, when you
+  ask; every file is checked against a SHA-256 pinned in the app (`ModelRelease+Current.swift`). After
+  that it works offline. Once a day it fetches heyyappy.com/version.json to tell you about a new
+  version (`UpdateCheck.swift`, off in Settings); it never installs anything itself. The model, your vocabulary, history, optional audio
   clips and corrections all live in `~/Library/Application Support/Yappy/`, and each can be
   cleared in Settings › Privacy.
 - Accessibility is used to read focus (which app, where the cursor is) and to type. Microphone
   access is used only while you hold the key or are in hands-free mode.
+- Apple's on-device model (`LocalModel.swift`) runs on your Mac. It only sees a "Yappy, …" request,
+  the dictation a spoken fix applies to, and, if you allow it, the window title and selected text.
+- [heyyappy.com/privacy](https://heyyappy.com/privacy) walks through every step from key to cursor.
 
 ## The model: yappy-0.1-beta
 

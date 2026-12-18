@@ -176,7 +176,8 @@ class ParakeetCoreML:
                 models["short_samples"] = int(short["seconds"] * SAMPLE_RATE)
         return models
 
-    def transcribe(self, audio: np.ndarray, keyterms=None, english_only: bool = False) -> Transcript:
+    def transcribe(self, audio: np.ndarray, keyterms=None, english_only: bool = False,
+                   allowed: frozenset[str] = frozenset()) -> Transcript:
         from parakeet_mlx.boost import advance
 
         from yappy import boosting
@@ -185,7 +186,7 @@ class ParakeetCoreML:
         if keyterms and self.decoding:
             keyterms = boosting.apply_profile(keyterms, self.decoding.get("wake_weight"),
                                               self.decoding.get("command_weight"))
-        booster = boosting.machine(keyterms, m["vocab"], english_only)
+        booster = boosting.machine(keyterms, m["vocab"], english_only, allowed)
         tokens: list[tuple[str, float, float]] = []
         # Booster state carries across windows, so the wake-word anchor means "start of the utterance".
         self._bstate = booster.start if booster else None

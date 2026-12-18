@@ -36,7 +36,7 @@ final class AppState {
         /// The dictated words alone, without command summaries: what Copy takes.
         var typed = ""
         let isCommand: Bool
-        let commitMs: Int  // audio stop -> text in the app
+        let commitMs: Int  // key up -> text in the app
         var app: String?  // where it went
         var bundleID: String?
         var words = 0  // dictated words (commands don't count)

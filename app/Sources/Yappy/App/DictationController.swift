@@ -61,6 +61,7 @@ final class DictationController {
         let bundleID: String?
         /// The history row to put back; nil when the app's own ⌘Z undoes it (a rewritten selection).
         let dictation: UUID?
+        var at = ContinuousClock.now
     }
     private var pendingUndo: Undo?
     /// Guessed corrections the user took back, per app. After two, Yappy stops guessing there.
@@ -301,7 +302,6 @@ final class DictationController {
         }
         dismissTask?.cancel()
         answerTask?.cancel()
-        pendingUndo = nil
         let pressed = ContinuousClock.now
         // Which app is in front, before anything of ours can move focus. The field itself is read in
         // the background, so the microphone and the pill never wait on a slow app.
@@ -369,6 +369,7 @@ final class DictationController {
         let tail = capture.endedInSilence() ? Duration.zero : Self.releaseTail
         let streamed = streamTask
         streamTask = nil
+        let released = ContinuousClock.now  // what the user feels: key up to text in the app
         Task {
             if tail > .zero { try? await Task.sleep(for: tail) }
             let audio = capture.stop()
@@ -398,9 +399,9 @@ final class DictationController {
                 let parsed = IntentLayer.resolve(routed, context: IntentContext(app: AppProfile.of(bundleID: focus.bundleID),
                                                                               bundleID: focus.bundleID))
                 if let change = await followUpChange(for: parsed) {
-                    applyChange(change, parsed: parsed, committedIn: stopped, audio: audio)
+                    applyChange(change, parsed: parsed, committedIn: released, audio: audio)
                 } else {
-                    perform(parsed, committedIn: stopped, audio: audio)
+                    perform(parsed, committedIn: released, audio: audio)
                 }
             } catch {
                 show(error: error.localizedDescription)
@@ -446,6 +447,13 @@ final class DictationController {
         }
         let typed = lastTyped
         lastTyped = nil  // anything but plain dictation ends the chance to correct the one before
+        // "Undo" right after a correction Yappy made puts the old text back, rather than ⌘Z in the app.
+        if parsed.text.isEmpty, parsed.actions.map(\.kind) == [.undo], let undo = pendingUndo,
+           undo.pid == focus.pid, ContinuousClock.now - undo.at < FollowUp.window {
+            record()
+            return undoLastChange()
+        }
+        pendingUndo = nil  // anything else said moves on from the change
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
             switch assistant.kind {
@@ -454,12 +462,6 @@ final class DictationController {
             default: rewrite(instruction: assistant.arg, lastTyped: typed)
             }
             return
-        }
-        // "Undo" right after a correction Yappy made puts the old text back, rather than ⌘Z in the app.
-        if parsed.text.isEmpty, parsed.actions.map(\.kind) == [.undo], let undo = pendingUndo,
-           undo.pid == focus.pid {
-            record()
-            return undoLastChange()
         }
         guard !parsed.text.isEmpty || parsed.isCommand else {
             state.transition(to: .idle)  // nothing heard

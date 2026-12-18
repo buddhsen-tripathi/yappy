@@ -37,6 +37,7 @@ struct HomePage: View {
                     // Cards hug their content and sit at the top: the list beside them can be any length.
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                         StatsCard(summary: stats.summary)
+                        if let update = state.update { UpdateLine(version: update) }
                         if !state.isModelReady || state.download != nil { StatusLine() }
                     }
                     .frame(width: 280)
@@ -190,6 +191,26 @@ private struct StatsCard: View {
 }
 
 /// Under the cards while the speech model isn't ready: what it's doing.
+/// A newer Yappy on heyyappy.com: one click to the download, nothing installs itself.
+struct UpdateLine: View {
+    let version: String
+
+    var body: some View {
+        Button { NSWorkspace.shared.open(UpdateCheck.download) } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "arrow.down.circle.fill")
+                Text("Yappy \(version) is available")
+            }
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Palette.accent)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Download from heyyappy.com")
+    }
+}
+
 private struct StatusLine: View {
     @Environment(AppState.self) private var state
     @Environment(Navigation.self) private var navigation

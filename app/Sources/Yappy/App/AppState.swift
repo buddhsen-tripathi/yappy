@@ -55,6 +55,9 @@ final class AppState {
     /// Folder of the loaded model bundle.
     var modelPath: String?
     var download: Download?
+    /// A newer version on heyyappy.com, if there is one (`UpdateCheck`).
+    var update: String?
+    var updateCheckedAt: Date?
     /// Starts (or retries) the model download; set by the dictation controller.
     @ObservationIgnored var requestModelDownload: @MainActor () -> Void = {}
     private(set) var history: [Dictation] = []

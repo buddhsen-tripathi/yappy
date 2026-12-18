@@ -97,12 +97,20 @@ private struct SectionList: View {
 
 private struct GeneralSettings: View {
     @Environment(PreferencesStore.self) private var store
+    @Environment(AppState.self) private var state
     @Environment(\.openWindow) private var openWindow
     @State private var devices: [AudioInputDevice] = []
     @State private var editingShortcut = false
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var granted: [Permission: Bool] = [:]
     @State private var problem: String?
+
+    /// "Yappy 0.1.3 is available", or this version and whether it's current.
+    private var updateStatus: String {
+        let current = UpdateCheck.current.map { "Yappy \($0)" } ?? "Development build"
+        if let update = state.update { return "Yappy \(update) is available" }
+        return store.prefs.checkForUpdates && state.updateCheckedAt != nil ? "\(current) · up to date" : current
+    }
 
     var body: some View {
         @Bindable var store = store
@@ -141,6 +149,14 @@ private struct GeneralSettings: View {
                 SettingsRow("Launch at login") {
                     Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
+                SettingsRow("Check for updates", subtitle: updateStatus) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        if state.update != nil {
+                            PillButton("Download", kind: .primary) { NSWorkspace.shared.open(UpdateCheck.download) }
+                        }
+                        Toggle("Check for updates", isOn: $store.prefs.checkForUpdates).labelsHidden()
+                    }
+                }
             }
             SettingsGroup(title: "Look and sound") {
                 SettingsRow("Show in the notch") {
@@ -170,6 +186,9 @@ private struct GeneralSettings: View {
                 ForEach(Permission.allCases) { PermissionRow(permission: $0, isGranted: granted[$0] ?? false) }
             }
             PillButton("Show the welcome guide") { openWindow(id: WindowID.welcome) }
+        }
+        .onChange(of: store.prefs.checkForUpdates) { _, on in
+            if on { Task { await UpdateCheck.run(state) } } else { state.update = nil }
         }
         .toggleStyle(.switch)
         .pollingPermissions($granted)

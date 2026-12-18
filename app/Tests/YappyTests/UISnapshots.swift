@@ -111,6 +111,14 @@ struct UISnapshots {
         }
     }
 
+    @Test func updateAvailable() throws {
+        try shoot("popover-update", size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
+            MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
+        }, setup: { $0.state.update = "0.1.3" })
+        try shoot("main-home-update", size: NSSize(width: 1080, height: 720), { _ in MainWindow() },
+                  setup: { $0.state.update = "0.1.3" })
+    }
+
     @Test func pill() throws {
         let phases: [(String, AppState.Phase)] = [("listening", .listening), ("transcribing", .transcribing),
                                                   ("badge", .acting(ActionBadge(symbol: "return", label: "Enter"))),

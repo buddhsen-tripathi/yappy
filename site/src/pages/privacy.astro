@@ -5,7 +5,7 @@ import { links } from "../links";
 
 // Every line here is what the app does today (app/Sources/Yappy): HotkeyMonitor, AudioCapture,
 // ParakeetCoreML, CommandRouter, IntentLayer, LocalModel, TextInjector, FocusContext, EditLearner,
-// ClipStore, StatsStore, Preferences, ModelDownload.
+// ClipStore, StatsStore, Preferences, ModelDownload, UpdateCheck.
 const source = (path: string) => `${links.repo}/blob/main/app/Sources/Yappy/${path}`;
 
 // From the key going down to the words at your cursor.
@@ -49,11 +49,13 @@ const sections = [
   {
     title: "The internet",
     items: [
-      "Yappy connects once, to download the model from models.heyyappy.com.",
+      "Yappy downloads the model once, from models.heyyappy.com.",
       "Every file is checked against a SHA-256 fingerprint built into the app.",
       "Apple's on-device model runs on your Mac, with nothing sent to a server.",
       "“Yappy, search …” opens the search in your browser.",
-      "There are no accounts, analytics, crash reports or update checks.",
+      "Once a day it asks heyyappy.com for the latest version number, and you can turn that off.",
+      "Updates are never installed for you.",
+      "There are no accounts, analytics or crash reports.",
     ],
   },
 ];

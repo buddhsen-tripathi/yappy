@@ -63,9 +63,10 @@ under the name `yappy-0.1-beta-coreml`.
 
 ### Privacy
 
-- No analytics or accounts. The only connection Yappy makes is downloading its speech model once,
-  from models.heyyappy.com, when you ask; every file is checked against a SHA-256 pinned in the app
-  (`ModelRelease+Current.swift`). After that it works offline. The model, your vocabulary, history, optional audio
+- No analytics or accounts. Yappy downloads its speech model once, from models.heyyappy.com, when you
+  ask; every file is checked against a SHA-256 pinned in the app (`ModelRelease+Current.swift`). After
+  that it works offline. Once a day it fetches heyyappy.com/version.json to tell you about a new
+  version (`UpdateCheck.swift`, off in Settings); it never installs anything itself. The model, your vocabulary, history, optional audio
   clips and corrections all live in `~/Library/Application Support/Yappy/`, and each can be
   cleared in Settings › Privacy.
 - Accessibility is used to read focus (which app, where the cursor is) and to type. Microphone

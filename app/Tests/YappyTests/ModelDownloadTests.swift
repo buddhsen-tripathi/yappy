@@ -64,3 +64,20 @@ struct ModelDownloadTests {
     }
 }
 
+
+@Suite("Update check")
+struct UpdateCheckTests {
+    @Test func comparesVersionsNumberByNumber() {
+        #expect(UpdateCheck.isNewer("0.1.2", than: "0.1.1"))
+        #expect(UpdateCheck.isNewer("0.1.10", than: "0.1.9"))
+        #expect(UpdateCheck.isNewer("0.2", than: "0.1.9"))
+        #expect(!UpdateCheck.isNewer("0.1.1", than: "0.1.1"))
+        #expect(!UpdateCheck.isNewer("0.1", than: "0.1.0"))
+        #expect(!UpdateCheck.isNewer("0.1.1", than: "0.1.2"))
+    }
+
+    @Test func olderPreferencesCheckForUpdates() throws {
+        let prefs = try JSONDecoder().decode(Preferences.self, from: Data("{}".utf8))
+        #expect(prefs.checkForUpdates)
+    }
+}

@@ -156,7 +156,11 @@ private struct Header: View {
             BrandMark(size: 26, style: .tile)
             Text("Yappy").font(Theme.Typography.brand)
             Spacer()
-            StatusDot(phase: state.phase, model: state.model)
+            if let update = state.update {
+                UpdateLine(version: update)
+            } else {
+                StatusDot(phase: state.phase, model: state.model)
+            }
         }
     }
 }

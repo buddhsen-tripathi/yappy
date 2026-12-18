@@ -130,6 +130,7 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     nowhere. Within 30 s of a dictation into the same app, it reads that much text before the
     cursor, to check a spoken fix still applies.
   - `ClipStore`: the last 50 dictations (or all, by choice) as 16 kHz WAV, each with a note of the app, what was heard and what was typed. Optional.
+  - `UpdateCheck`: once a day, `heyyappy.com/version.json`; a newer version shows as "Update available" and links to the download. Nothing installs itself.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
 - **`UI/`**:

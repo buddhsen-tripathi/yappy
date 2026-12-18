@@ -76,6 +76,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var keepClips = true
     /// Keep every recording rather than the last `ClipStore.limit`: your own dictations, for training Yappy.
     var keepAllClips = false
+    /// Once a day, ask heyyappy.com whether there's a newer version. Never installs anything.
+    var checkForUpdates = true
     /// Learn a term when a dictation is corrected right after it lands.
     var learnFromEdits = true
     /// Languages the user speaks besides English (`SpokenLanguage` codes). English is always on.
@@ -108,6 +110,7 @@ struct Preferences: Codable, Equatable, Sendable {
         keepStats = try c.decodeIfPresent(Bool.self, forKey: .keepStats) ?? d.keepStats
         keepClips = try c.decodeIfPresent(Bool.self, forKey: .keepClips) ?? d.keepClips
         keepAllClips = try c.decodeIfPresent(Bool.self, forKey: .keepAllClips) ?? d.keepAllClips
+        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? d.checkForUpdates
         learnFromEdits = try c.decodeIfPresent(Bool.self, forKey: .learnFromEdits) ?? d.learnFromEdits
         if let codes = try c.decodeIfPresent([String].self, forKey: .languages) {
             languages = codes.filter { SpokenLanguage.byCode[$0] != nil }

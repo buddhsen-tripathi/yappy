@@ -34,7 +34,7 @@ final class NotchIslandController {
     private let store: PreferencesStore
     private let layout = NotchLayout()
     /// Room for the island's biggest shape; everything transparent passes clicks through.
-    nonisolated static let canvas = NSSize(width: 640, height: 220)
+    nonisolated static let canvas = NSSize(width: 640, height: 340)
 
     init(state: AppState, store: PreferencesStore, onClick: @escaping @MainActor () -> Void = {}) {
         self.state = state
@@ -148,40 +148,53 @@ enum IslandMode: Equatable {
         }
     }
 
-    /// The island's size around a notch: the notch alone at rest, wings while listening, a drop-down
-    /// for words and badges.
-    func size(around notch: NotchMetrics) -> CGSize {
-        let ears = 2 * IslandMetrics.earRadius
-        let wings = CGSize(width: notch.width + 2 * IslandMetrics.wing + ears, height: notch.height)
-        let drop = CGSize(width: max(wings.width, IslandMetrics.dropWidth), height: notch.height + IslandMetrics.dropHeight)
-        let line = CGSize(width: max(wings.width, IslandMetrics.badgeWidth), height: notch.height + IslandMetrics.badgeHeight)
+    /// Whether anything hangs below the notch's band.
+    var hasDrop: Bool {
         switch self {
-        case .rest: return CGSize(width: notch.width + ears, height: notch.height)
-        case .listening(let handsFree, let text): return !text.isEmpty ? drop : handsFree ? line : wings
-        case .transcribing(let text): return text.isEmpty ? wings : drop
-        case .badge: return line
-        case .answer(_, let text, _):
-            let lines = min(IslandMetrics.answerLines, max(1, Int((Double(text.count) / IslandMetrics.charactersPerLine).rounded(.up))))
-            return CGSize(width: max(wings.width, IslandMetrics.dropWidth),
-                          height: notch.height + IslandMetrics.questionHeight + CGFloat(lines) * IslandMetrics.answerLineHeight + 18)
+        case .rest: false
+        case .listening(let handsFree, let text): handsFree || !text.isEmpty
+        case .transcribing(let text): !text.isEmpty
+        case .badge, .answer: true
         }
+    }
+
+    /// The island's width around a notch: the notch alone at rest, wings while listening, wider when
+    /// something hangs below. Its height follows what it shows (`NotchIslandView`), up to `maxHeight`.
+    func width(around notch: NotchMetrics) -> CGFloat {
+        let ears = 2 * IslandMetrics.earRadius
+        let wings = notch.width + 2 * IslandMetrics.wing + ears
+        switch self {
+        case .rest: return notch.width + ears
+        case .badge: return max(wings, IslandMetrics.badgeWidth)
+        case .listening(true, ""): return max(wings, IslandMetrics.badgeWidth)
+        default: return hasDrop ? max(wings, IslandMetrics.dropWidth) : wings
+        }
+    }
+
+    /// The newest words, enough to fill `lines` lines: older ones give way at the start.
+    static func tail(_ text: String, lines: Int, perLine: Int = IslandMetrics.transcriptCharactersPerLine) -> String {
+        let room = lines * perLine
+        guard text.count > room else { return text }
+        let end = text.suffix(room - 1)
+        let start = end.firstIndex(of: " ").map { end.index(after: $0) } ?? end.startIndex
+        return "…" + end[start...]
     }
 }
 
 enum IslandMetrics {
     static let wing: CGFloat = 46
     static let dropWidth: CGFloat = 440
-    static let dropHeight: CGFloat = 52
     static let badgeWidth: CGFloat = 340
-    static let badgeHeight: CGFloat = 34
     static let earRadius: CGFloat = 8
     static let bottomRadius: CGFloat = 18
-    /// An answer shows up to this many lines; the island grows with it.
-    static let answerLines = 6
-    static let answerLineHeight: CGFloat = 17
-    static let questionHeight: CGFloat = 22
-    /// Roughly what fits on a line of the answer, for sizing before it's laid out.
-    static let charactersPerLine = 56.0
+    /// The island grows down with what it shows: the live transcript to this many lines (then the
+    /// oldest words give way), an answer to this many.
+    static let transcriptLines = 4
+    static let answerLines = 12
+    /// Fewer than fit on a line of the transcript at its width, so trimmed text never wraps past the limit.
+    static let transcriptCharactersPerLine = 52
+    /// The most it can grow (a notch, the question and `answerLines` lines), within the panel's canvas.
+    static let maxHeight: CGFloat = 320
 }
 
 struct NotchIslandView: View {
@@ -203,8 +216,7 @@ struct NotchIslandView: View {
     }
 
     private func island(_ mode: IslandMode, notch: NotchMetrics) -> some View {
-        let size = mode.size(around: notch)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             // The notch's own band: the wings sit either side of the camera.
             HStack(spacing: 0) {
                 leftWing(mode).frame(width: IslandMetrics.wing)
@@ -213,13 +225,19 @@ struct NotchIslandView: View {
             }
             .padding(.horizontal, IslandMetrics.earRadius)
             .frame(height: notch.height)
-            drop(mode)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.horizontal, IslandMetrics.earRadius + IslandMetrics.bottomRadius)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
+            if mode.hasDrop {
+                // Laid out at its own height, so the island grows down with what it shows.
+                drop(mode)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .padding(.horizontal, IslandMetrics.earRadius + IslandMetrics.bottomRadius)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+            }
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
+        .frame(width: mode.width(around: notch), alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)  // as tall as what it shows; line limits cap it
         .clipped()
         .background(NotchShape(earRadius: IslandMetrics.earRadius, bottomRadius: mode == .rest ? 6 : IslandMetrics.bottomRadius)
             .fill(.black))
@@ -295,9 +313,9 @@ struct NotchIslandView: View {
                 Text(text.isEmpty ? "Thinking…" : text)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(text.isEmpty ? 0.5 : 0.92))
+                    .lineSpacing(2)
                     .lineLimit(IslandMetrics.answerLines)
                     .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
                     .animation(Theme.Motion.fade, value: text)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -306,13 +324,14 @@ struct NotchIslandView: View {
         }
     }
 
-    /// The last words heard, newest at the end; older words slide off the start.
+    /// The words heard so far, newest at the end. The island grows a line at a time; past
+    /// `transcriptLines`, the oldest words give way.
     private func transcript(_ text: String) -> some View {
-        Text(text)
+        Text(IslandMode.tail(text, lines: IslandMetrics.transcriptLines))
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.white.opacity(0.9))
-            .lineLimit(2)
-            .truncationMode(.head)
+            .lineSpacing(2)
+            .lineLimit(IslandMetrics.transcriptLines)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentTransition(.opacity)
             .animation(Theme.Motion.fade, value: text)

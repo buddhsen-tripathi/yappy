@@ -16,23 +16,29 @@ struct NotchIslandTests {
 
     @Test func growsWingsWhileListeningAndDropsForWords() {
         let notch = NotchMetrics(width: 186, height: 32)
-        let rest = IslandMode.rest.size(around: notch)
-        let hold = IslandMode.listening(handsFree: false, text: "").size(around: notch)
-        let words = IslandMode.listening(handsFree: false, text: "hello there").size(around: notch)
-        let free = IslandMode.listening(handsFree: true, text: "").size(around: notch)
-        #expect(rest.height == notch.height)
-        #expect(hold.height == notch.height && hold.width > rest.width)
-        #expect(words.height > notch.height && words.width >= hold.width)
-        #expect(free.height > notch.height)  // room for how to finish
+        let rest = IslandMode.rest
+        let hold = IslandMode.listening(handsFree: false, text: "")
+        let words = IslandMode.listening(handsFree: false, text: "hello there")
+        let free = IslandMode.listening(handsFree: true, text: "")
+        #expect(!rest.hasDrop && !hold.hasDrop)
+        #expect(hold.width(around: notch) > rest.width(around: notch))
+        #expect(words.hasDrop && words.width(around: notch) >= hold.width(around: notch))
+        #expect(free.hasDrop)  // room for how to finish
+        #expect(IslandMode.answer(question: "q", text: "", isDone: false).hasDrop)  // "Thinking…"
     }
 
-    @Test func answersGrowWithTheirTextUpToALimit() {
-        let notch = NotchMetrics(width: 186, height: 32)
-        let short = IslandMode.answer(question: "q", text: "Yes.", isDone: true).size(around: notch)
-        let long = IslandMode.answer(question: "q", text: String(repeating: "word ", count: 60), isDone: true).size(around: notch)
-        let huge = IslandMode.answer(question: "q", text: String(repeating: "word ", count: 600), isDone: true).size(around: notch)
-        #expect(long.height > short.height)
-        #expect(huge.height >= long.height)
-        #expect(huge.height <= NotchIslandController.canvas.height)
+    @Test func longTranscriptsKeepTheNewestWords() {
+        let short = "Can we move the review to Thursday?"
+        #expect(IslandMode.tail(short, lines: 4) == short)
+        let long = (1...200).map { "w\($0)" }.joined(separator: " ")
+        let kept = IslandMode.tail(long, lines: 4)
+        #expect(kept.hasPrefix("…"))
+        #expect(kept.hasSuffix("w200"))
+        #expect(kept.count <= 4 * IslandMetrics.transcriptCharactersPerLine)
+        #expect(!kept.dropFirst().hasPrefix(" "))  // starts on a whole word
+    }
+
+    @Test func neverOutgrowsItsCanvas() {
+        #expect(IslandMetrics.maxHeight <= NotchIslandController.canvas.height)
     }
 }

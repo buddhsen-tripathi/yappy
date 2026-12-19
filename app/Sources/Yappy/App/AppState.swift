@@ -94,7 +94,7 @@ final class AppState {
         return true
     }
 
-    /// idle → listening → transcribing → (idle | acting | answering); any → error → idle.
+    /// idle → listening → transcribing → (idle | acting | answering); any → error → idle; a timer shows a badge.
     /// A new press may interrupt a badge, a card or an error.
     static func allows(from: Phase, to: Phase) -> Bool {
         switch (from, to) {
@@ -103,6 +103,7 @@ final class AppState {
         case (.listening, .transcribing): true
         case (.transcribing, .acting), (.transcribing, .answering): true
         case (.acting, .acting): true  // a click on Undo confirms with a new badge
+        case (.idle, .acting), (.error, .acting): true  // a timer going off
         default: false
         }
     }

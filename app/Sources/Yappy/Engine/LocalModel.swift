@@ -53,6 +53,22 @@ enum LocalModel {
         return nil
     }
 
+    /// What a "Yappy, …" request asks for: something to do on the Mac, or an answer. Only a proposal:
+    /// `MacAction.validated` checks it against the request before anything runs.
+    static func plan(_ request: String) async -> MacAction.Draft? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.plan)
+            guard let plan = try? await session.respond(to: "Request: \(request)", generating: Plan.self,
+                                                        options: GenerationOptions(sampling: .greedy)).content
+            else { return nil }
+            guard !plan.isQuestion else { return MacAction.Draft(kind: .answer) }
+            return MacAction.Draft(kind: plan.action.kind, target: plan.target, minutes: plan.minutes)
+        }
+        #endif
+        return nil
+    }
+
     /// A short answer, streamed: each element is the answer so far.
     static func answer(_ question: String, context: String?) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
@@ -101,6 +117,29 @@ enum LocalModel {
             You answer questions asked out loud, in at most three short sentences of plain text. No lists, no \
             markdown, no preamble.
             """
+        static let plan = """
+            The user spoke a request to the assistant on their Mac. Choose the action it asks for:
+            answer: any question, including a question about how to do something ("how do I open Mail?"). \
+            Answer it, don't do it.
+            openApp: open an app on the Mac by its name.
+            openWebsite: open a website by its address.
+            openLatestDownload: open the newest file in Downloads.
+            playPause: play or pause what's playing.
+            nextTrack: skip to the next song or video.
+            previousTrack: go back to the previous song or video.
+            volumeUp: turn the sound up.
+            volumeDown: turn the sound down.
+            mute: mute the sound.
+            windowLeftHalf: put the window in front on the left half of the screen.
+            windowRightHalf: put the window in front on the right half of the screen.
+            windowFullScreen: make the window in front fill the screen.
+            windowCenter: center the window in front.
+            timer: start a timer.
+            email: start a new email.
+            target: for openApp, the app name as said; for openWebsite, the site as said; for email, what \
+            the email is about, in a few words. Otherwise empty.
+            minutes: for timer, its length in minutes. Otherwise 0.
+            """
         static let rewrite = """
             Rewrite the text as the instruction asks. Keep its meaning and the speaker's voice, and don't add \
             details it doesn't have. Reply with the rewritten text only, no quotes or preamble.
@@ -121,5 +160,49 @@ struct Fix {
     var old: String
     @Guide(description: "What replaces them")
     var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct Plan {
+    // Generated first, so the action is chosen knowing whether this is a question.
+    @Guide(description: "True if the request is a question, including asking how to do something")
+    var isQuestion: Bool
+    @Guide(description: "The action the request asks for, or answer")
+    var action: PlanAction
+    @Guide(description: "The app, website or email topic from the request, in its own words; empty if none")
+    var target: String
+    @Guide(description: "Timer length in minutes; 0 if not a timer")
+    var minutes: Int
+}
+
+@available(macOS 26.0, *)
+@Generable
+enum PlanAction {
+    case answer, openApp, openWebsite, openLatestDownload
+    case playPause, nextTrack, previousTrack, volumeUp, volumeDown, mute
+    case windowLeftHalf, windowRightHalf, windowFullScreen, windowCenter
+    case timer, email
+
+    var kind: MacAction.Draft.Kind {
+        switch self {
+        case .answer: .answer
+        case .openApp: .openApp
+        case .openWebsite: .openWebsite
+        case .openLatestDownload: .openLatestDownload
+        case .playPause: .playPause
+        case .nextTrack: .nextTrack
+        case .previousTrack: .previousTrack
+        case .volumeUp: .volumeUp
+        case .volumeDown: .volumeDown
+        case .mute: .mute
+        case .windowLeftHalf: .windowLeft
+        case .windowRightHalf: .windowRight
+        case .windowFullScreen: .windowFull
+        case .windowCenter: .windowCenter
+        case .timer: .timer
+        case .email: .email
+        }
+    }
 }
 #endif

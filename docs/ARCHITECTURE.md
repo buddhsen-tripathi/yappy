@@ -119,7 +119,12 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
       `Tests/YappyTests/Fixtures/intent.json` and `FollowUpTests`.
   - `LocalModel` wraps Apple's on-device model (FoundationModels, macOS 26+):
     - which words a fix like "make that Thursday" changes, checked against what was typed and said;
-    - rewrites and streamed answers.
+    - rewrites and streamed answers;
+    - `plan`: whether "Yappy, …" asks for one of the Mac actions, as a typed choice.
+  - `MacAction` checks a plan against the request before it runs: an app or site has to be one
+    the user named, and an app has to be installed. The actions open apps, sites and the last
+    download, control media, arrange the front window, set a timer and start an email. Nothing is
+    sent, deleted or bought. Cases are in `MacActionTests`; the planner's, with `YAPPY_LOCAL_MODEL=1`.
 
     Everything that uses it has a path without it.
 - **`System/`**
@@ -130,6 +135,8 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     nowhere. Within 30 s of a dictation into the same app, it reads that much text before the
     cursor, to check a spoken fix still applies.
   - `ClipStore`: the last 50 dictations (or all, by choice) as 16 kHz WAV, each with a note of the app, what was heard and what was typed. Optional.
+  - `MacActionRunner`: runs a checked action with Launch Services, the media keys and
+    Accessibility (for windows).
   - `UpdateCheck`: once a day, `heyyappy.com/version.json`; a newer version shows as "Update available" and links to the download. Nothing installs itself.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.

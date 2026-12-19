@@ -30,6 +30,8 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Yappy opens your newest download when you ask it to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Yappy listens only while you hold the key, or in hands-free mode until you stop it, and transcribes on this Mac.</string>
 </dict>

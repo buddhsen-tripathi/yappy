@@ -54,7 +54,10 @@ body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  /* Short pages still put the footer at the bottom of the window. */
+  min-height: 100vh; display: flex; flex-direction: column;
 }
+body > main { flex: 1; }
 /* Switching themes is instant: nothing animates for that one frame. */
 .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
 /* A whisper of paper grain over everything. */

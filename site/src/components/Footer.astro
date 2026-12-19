@@ -7,9 +7,9 @@ const year = new Date().getFullYear();
 <footer>
   <div class="container inner">
     <a class="brand" href="/"><Logo size={18} /><span>Yappy</span></a>
-    <p class="mono">© {year} · Built on NVIDIA Parakeet</p>
+    <p class="by">© {year} · Made by <a href="https://www.buddhsentripathi.com">Buddhsen Tripathi</a></p>
     <nav>
-      <a href="/#features">Features</a><a href="/model">Model</a><a href="/privacy">Privacy</a><a href={links.weights}>Hugging Face</a>
+      <a href="/#features">Features</a><a href="/model">Model</a><a href="/privacy">Privacy</a><a href="/changelog">Changelog</a><a href={links.weights}>Hugging Face</a>
     </nav>
   </div>
 </footer>
@@ -19,6 +19,9 @@ const year = new Date().getFullYear();
   .inner { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 32px 0 44px; }
   .brand { display: flex; align-items: center; gap: 8px; font: 650 15px/1 var(--sans); }
   p { margin: 0; }
+  .by { font-size: 13px; color: var(--ink-3); }
+  .by a { color: var(--ink-2); }
+  .by a:hover { color: var(--ink); }
   nav { display: flex; gap: 20px; margin-left: auto; font-size: 13px; color: var(--ink-2); }
   nav a:hover { color: var(--ink); }
 </style>

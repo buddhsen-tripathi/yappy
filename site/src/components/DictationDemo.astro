@@ -1,7 +1,8 @@
 ---
 /**
- * The hero: a Mac screen with Yappy's pill at the bottom. Hold ⌥ (or press and hold the key below)
- * and it listens; let go and a sentence lands in the window, from a different speaker each time.
+ * The hero: a MacBook screen with Yappy in the camera notch. Hold ⌥ (or press and hold the key below)
+ * and it listens, words dropping down under the notch; let go and the sentence lands in the window,
+ * from a different speaker each time.
  * It plays once by itself, then waits for the visitor.
  */
 import AppleLogo from "./AppleLogo.astro";
@@ -10,7 +11,7 @@ import VoiceLevel from "./VoiceLevel.astro";
 ---
 
 <div class="demo">
-  <div class="frame"><div class="screen" aria-hidden="true">
+  <div class="frame"><div class="screen backdrop" aria-hidden="true">
     <div class="menubar">
       <AppleLogo width={13} height={15} />
       <b data-app>Mail</b><span>File</span><span>Edit</span><span>View</span><span>Window</span>
@@ -29,10 +30,17 @@ import VoiceLevel from "./VoiceLevel.astro";
       </div>
     </div>
 
-    <!-- The app's pill (PillView in FloatingPill.swift): a resting bar that grows into the live Y. -->
-    <div class="pill" data-pill>
-      <span class="level" data-level><VoiceLevel size={28} /></span>
-      <p class="badge"><span>↩</span>Enter</p>
+    <!-- The app's island (NotchIsland.swift): the notch at rest, wings while listening, and a drop
+         below for the words heard so far and for what happened. -->
+    <div class="notch" data-notch data-state="rest">
+      <div class="band">
+        <span class="wing level" data-level><VoiceLevel size={17} /></span>
+        <span class="wing"><i class="live-dot"></i></span>
+      </div>
+      <div class="drop"><div>
+        <p class="transcript" data-live></p>
+        <p class="badge"><span>↩</span>Press enter</p>
+      </div></div>
     </div>
   </div>
 
@@ -55,7 +63,7 @@ import VoiceLevel from "./VoiceLevel.astro";
       text: "The new pill looks great. Can we try it a little smaller on the second screen?", ms: 44 },
   ];
   const $ = (s: string) => document.querySelector(s) as HTMLElement;
-  const pill = $("[data-pill]"), key = $("[data-hold-key]"), cue = $("[data-cue]"), latency = $("[data-latency]");
+  const notch = $("[data-notch]"), live = $("[data-live]"), key = $("[data-hold-key]"), cue = $("[data-cue]"), latency = $("[data-latency]");
   const text = $("[data-text]"), sent = $("[data-sent]"), menuIcon = $("[data-menu-icon]");
   const fields = { app: $("[data-app]"), title: $("[data-title]"), to: $("[data-to]"), speaker: $("[data-speaker]") };
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -107,7 +115,18 @@ import VoiceLevel from "./VoiceLevel.astro";
     };
   })();
 
-  let i = 0, state: "idle" | "listening" | "busy" = "idle", downAt = 0, visitorStarted = false;
+  let i = 0, state: "idle" | "listening" | "busy" = "idle", downAt = 0, visitorStarted = false, ticker = 0;
+  const show = (mode: string) => { notch.dataset.state = mode; };
+
+  // The words come in while it listens, the way the app shows them under the notch.
+  function hear(words: string[]) {
+    let n = 0; live.textContent = "";
+    ticker = window.setInterval(() => {
+      if (n >= words.length) return clearInterval(ticker);
+      live.textContent = words.slice(0, ++n).join(" "); notch.classList.add("words");
+    }, 150);
+  }
+  function quiet() { clearInterval(ticker); notch.classList.remove("words"); }
 
   function showSample() {
     const s = samples[i];
@@ -120,7 +139,8 @@ import VoiceLevel from "./VoiceLevel.astro";
     if (state !== "idle") return;
     state = "listening"; downAt = performance.now();
     showSample();
-    key.classList.add("down"); pill.className = "pill listening"; menuIcon.classList.add("on"); voiceLevel.start("listening");
+    hear(samples[i].text.split(" "));
+    key.classList.add("down"); show("listening"); menuIcon.classList.add("on"); voiceLevel.start("listening");
     cue.textContent = "Listening. Let go when you're done."; latency.textContent = "";
   }
 
@@ -128,20 +148,21 @@ import VoiceLevel from "./VoiceLevel.astro";
     if (state !== "listening") return;
     key.classList.remove("down");
     if (performance.now() - downAt < 450) {
-      state = "idle"; pill.className = "pill"; menuIcon.classList.remove("on"); voiceLevel.stop();
+      state = "idle"; quiet(); show("rest"); menuIcon.classList.remove("on"); voiceLevel.stop();
       cue.textContent = "Hold it a moment longer."; return;
     }
     state = "busy";
     const s = samples[i];
-    pill.className = "pill transcribing"; menuIcon.classList.remove("on"); voiceLevel.start("transcribing");
+    clearInterval(ticker); live.textContent = s.text; notch.classList.add("words");
+    show("transcribing"); menuIcon.classList.remove("on"); voiceLevel.start("transcribing");
     await wait(380);
     text.textContent = s.text; text.parentElement!.classList.add("landed");
-    pill.className = "pill"; voiceLevel.stop();
+    quiet(); show("rest"); voiceLevel.stop();
     latency.textContent = ` · landed in ${s.ms} ms`; cue.textContent = visitorStarted ? "Again? Hold ⌥." : "Your turn. Hold ⌥.";
     if (s.enter) {
-      await wait(420); pill.className = "pill badge-on";
+      await wait(420); show("badge");
       await wait(380); sent.classList.add("on");
-      await wait(1100); pill.className = "pill";
+      await wait(1100); show("rest");
     }
     i = (i + 1) % samples.length;
     await wait(500);
@@ -170,25 +191,20 @@ import VoiceLevel from "./VoiceLevel.astro";
 <style>
   .demo { width: 100%; }
 
-  /* The media frame: a plain, neutral Mac screen, so only Yappy's pill carries colour. */
+  /* The media frame: a plain, neutral Mac screen, so only Yappy carries colour. */
   .frame {
     border-radius: 20px; overflow: hidden;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 40px 90px -40px rgba(0, 0, 0, 0.45);
   }
-  .screen {
-    --wall-a: #d9d9db; --wall-b: #f2f2f3; --wall-c: #e6e6e8; --wall-d: #c9c9cc;
-    --win: rgba(255, 255, 255, 0.92); --win-ink: #1d1d1f; --win-line: rgba(0, 0, 0, 0.08); --bar: rgba(255, 255, 255, 0.5);
-    position: relative; overflow: hidden; aspect-ratio: 16 / 9;
-    background:
-      radial-gradient(60% 80% at 12% 100%, var(--wall-a), transparent 62%),
-      radial-gradient(55% 70% at 92% 0%, var(--wall-b), transparent 60%),
-      radial-gradient(40% 60% at 70% 90%, var(--wall-d), transparent 70%),
-      linear-gradient(160deg, var(--wall-b), var(--wall-c) 50%, var(--wall-d));
-    color: var(--win-ink); text-align: left;
+  /* A Mac screen with a dusk wallpaper in Yappy's colours, so the window and the notch stand out. */
+  .screen.backdrop {
+    --tone-1: #f6c1a6; --tone-2: #ec7a55; --tone-3: #c97a9c; --tone-4: #f4b49a; --tone-5: #7d4067; --cloud: 0.45;
+    --win: rgba(255, 255, 255, 0.94); --win-ink: #1d1d1f; --win-line: rgba(0, 0, 0, 0.08); --bar: rgba(255, 255, 255, 0.4);
+    position: relative; overflow: hidden; aspect-ratio: 2 / 1; color: var(--win-ink); text-align: left;
   }
-  :global([data-theme="dark"]) .screen {
-    --wall-a: #3a3a3c; --wall-b: #1c1c1e; --wall-c: #161618; --wall-d: #2c2c2e;
-    --win: rgba(44, 44, 46, 0.92); --win-ink: #f5f5f7; --win-line: rgba(255, 255, 255, 0.08); --bar: rgba(0, 0, 0, 0.35);
+  :global(:root[data-theme="dark"]) .screen.backdrop {
+    --tone-1: #2a1418; --tone-2: #8a3420; --tone-3: #3a1a30; --tone-4: #24120e; --tone-5: #5c2232; --cloud: 0.12;
+    --win: rgba(36, 33, 31, 0.94); --win-ink: #f5f5f7; --win-line: rgba(255, 255, 255, 0.08); --bar: rgba(0, 0, 0, 0.35);
   }
   .menubar {
     display: flex; align-items: center; gap: 18px; height: 28px; padding: 0 16px;
@@ -201,7 +217,7 @@ import VoiceLevel from "./VoiceLevel.astro";
   .menu-icon.on { background: color-mix(in srgb, var(--win-ink) 14%, transparent); }
 
   .window {
-    position: absolute; left: 50%; top: 15%; width: 60%; transform: translateX(-50%);
+    position: absolute; left: 50%; top: 16%; width: 64%; transform: translateX(-50%);
     border-radius: 12px; background: var(--win);
     backdrop-filter: blur(30px) saturate(150%); -webkit-backdrop-filter: blur(30px) saturate(150%);
     box-shadow: 0 0 0 1px var(--win-line), 0 30px 70px -20px rgba(0, 0, 0, 0.3);
@@ -210,11 +226,11 @@ import VoiceLevel from "./VoiceLevel.astro";
   .titlebar i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15); }
   .titlebar .close { background: #ff5f57; } .titlebar .minimize { background: #febc2e; } .titlebar .zoom { background: #28c840; }
   .titlebar p { margin: 0 auto; transform: translateX(-30px); font-size: 12.5px; font-weight: 600; opacity: 0.7; }
-  .compose { padding: 18px 26px 26px; min-height: 178px; }
+  .compose { padding: 20px 28px 30px; min-height: 250px; }
   .recipient { display: flex; gap: 10px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--win-line); font-size: 13px; }
   .recipient span { opacity: 0.45; }
   .recipient b { font-weight: 500; }
-  .message { margin: 0; font-size: clamp(15px, 1.8vw, 19px); line-height: 1.5; min-height: 58px; }
+  .message { margin: 0; font-size: clamp(15px, 1.9vw, 21px); line-height: 1.5; min-height: 58px; }
   .message span { transition: opacity 0.25s ease, filter 0.25s ease; }
   .message:not(.landed) span { opacity: 0; filter: blur(5px); }
   .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--win-ink); animation: blink 1s steps(1) infinite; }
@@ -222,23 +238,39 @@ import VoiceLevel from "./VoiceLevel.astro";
   .sent { margin: 12px 0 0; font-size: 12.5px; font-weight: 600; color: var(--success); opacity: 0; transition: opacity 0.3s; }
   .sent.on { opacity: 1; }
 
-  /* PillView: warm obsidian glass with a warm hairline, 40 pt tall, 18 pt each side of the content;
-     at rest an ultra-slim 40 × 6 bar. It morphs with a spring (Theme.Motion.morph). */
-  .pill {
-    position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
-    display: grid; place-items: center; width: 40px; height: 6px; border-radius: 999px;
-    background: rgba(26, 24, 22, 0.86);
-    backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
-    box-shadow: inset 0 0 0 1px rgba(255, 243, 230, 0.1), 0 6px 28px rgba(0, 0, 0, 0.3);
-    transition: width 0.42s cubic-bezier(0.25, 1, 0.35, 1.12), height 0.42s cubic-bezier(0.25, 1, 0.35, 1.12);
+  /* NotchIsland: black, hanging from the top edge. At rest it's the camera notch; listening, wings grow
+     out either side; words and badges drop below. Widths follow the app's points on a 1512-point screen. */
+  .notch {
+    --ear: 8px;
+    position: absolute; left: 50%; top: 0; z-index: 2; transform: translateX(-50%);
+    width: 12.4%; border-radius: 0 0 7px 7px; background: #000; color: #fff;
+    transition: width 0.42s cubic-bezier(0.25, 1, 0.35, 1.12), border-radius 0.42s;
   }
-  .pill.listening, .pill.transcribing { width: 64px; height: 40px; }
-  .pill.badge-on { width: 100px; height: 40px; }
-  .level, .badge { grid-area: 1 / 1; opacity: 0; transform: scale(0.85); transition: opacity 0.2s, transform 0.2s; }
-  .pill.listening .level, .pill.transcribing .level { opacity: 1; transform: none; }
-  .badge { margin: 0; display: flex; gap: 8px; align-items: center; font: 600 13px/1 var(--sans); color: #fff; white-space: nowrap; }
+  /* The ears: the island's top corners curve out into the menu bar. */
+  .notch::before, .notch::after {
+    content: ""; position: absolute; top: 0; width: var(--ear); height: var(--ear);
+    background: radial-gradient(circle at var(--x) 100%, transparent calc(var(--ear) - 0.5px), #000 var(--ear));
+  }
+  .notch::before { --x: 0; right: 100%; }
+  .notch::after { --x: 100%; left: 100%; }
+  .notch[data-state="listening"], .notch[data-state="transcribing"] { width: 19%; border-radius: 0 0 18px 18px; }
+  .notch.words, .notch[data-state="badge"] { width: 29%; border-radius: 0 0 18px 18px; }
+  .notch[data-state="badge"] { width: 22.5%; }
+
+  .band { display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 10px; }
+  .wing { display: grid; place-items: center; width: 20px; opacity: 0; transition: opacity 0.2s; }
+  .notch[data-state="listening"] .wing, .notch[data-state="transcribing"] .level { opacity: 1; transition-delay: 0.12s; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff5252; }
+
+  /* The drop grows a line at a time, as tall as what it shows. */
+  .drop { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.42s cubic-bezier(0.25, 1, 0.35, 1.12); }
+  .drop > div { overflow: hidden; }
+  .notch.words .drop, .notch[data-state="badge"] .drop { grid-template-rows: 1fr; }
+  .transcript, .badge { margin: 0; padding: 2px 22px 12px; }
+  .transcript { font: 500 13px/1.45 var(--sans); color: rgba(255, 255, 255, 0.9); text-wrap: pretty; }
+  .notch[data-state="badge"] .transcript, .notch:not([data-state="badge"]) .badge { display: none; }
+  .badge { display: flex; gap: 8px; align-items: center; justify-content: center; font: 600 13px/1 var(--sans); white-space: nowrap; }
   .badge span { color: #ff8359; font-size: 14px; font-weight: 700; }
-  .pill.badge-on .badge { opacity: 1; transform: none; }
 
   .try-it {
     display: flex; align-items: center; justify-content: center; gap: 18px;
@@ -254,8 +286,11 @@ import VoiceLevel from "./VoiceLevel.astro";
 
   @media (max-width: 700px) {
     .frame { border-radius: 14px; }
-    .screen { aspect-ratio: 4 / 5; }
-    .window { width: 90%; top: 12%; }
+    .screen.backdrop { aspect-ratio: 4 / 5; }
+    .window { width: 90%; top: 16%; }
+    .notch { width: 26%; }
+    .notch[data-state="listening"], .notch[data-state="transcribing"] { width: 42%; }
+    .notch.words, .notch[data-state="badge"] { width: 88%; }
     .menubar span:not(.menu-icon) { display: none; }
   }
 </style>

@@ -191,4 +191,6 @@ struct Answer: Equatable, Sendable {
     var question = ""
     var text = ""
     var isDone = false
+    /// Where a search answer came from, in the order the results were given.
+    var sources: [URL] = []
 }

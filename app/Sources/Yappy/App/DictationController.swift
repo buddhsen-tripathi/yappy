@@ -813,8 +813,7 @@ final class DictationController {
                     self.state.answer.text = text
                 }
                 guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
-                self.state.answer.isDone = true
-                self.dismiss(after: Self.readingTime(self.state.answer.text))
+                self.finishAnswer(self.state.answer.text)
             } catch {
                 guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
                 Log.dictation.error("answer failed: \(error.localizedDescription, privacy: .public)")
@@ -846,6 +845,48 @@ final class DictationController {
             else { return show(error: "Select something, then search") }
             query = String(selected.prefix(300))
         }
+        guard store.prefs.searchInNotch else { return searchInBrowser(query) }
+        // The phase stays .transcribing (the shimmer) while the results come.
+        answerTask = Task { [weak self] in
+            let results: [WebSearch.Result]
+            do { results = try await WebSearch.search(query) } catch {
+                guard let self, !(error is CancellationError), self.state.phase == .transcribing else { return }
+                Log.dictation.error("search failed, opening the browser: \(String(describing: error), privacy: .public)")
+                return self.searchInBrowser(query)
+            }
+            guard let self, !Task.isCancelled, self.state.phase == .transcribing else { return }
+            guard !results.isEmpty else { return self.show(error: "Nothing found") }
+            self.state.answer = Answer(question: query.capitalizingFirst, sources: results.map(\.url))
+            self.state.transition(to: .answering)
+            guard LocalModel.isAvailable else { return self.finishAnswer(Self.digest(results)) }
+            do {
+                for try await text in LocalModel.summarize(query, results: results) {
+                    guard !Task.isCancelled, self.state.phase == .answering else { return }
+                    self.state.answer.text = text
+                }
+                guard !Task.isCancelled, self.state.phase == .answering else { return }
+                self.finishAnswer(self.state.answer.text)
+            } catch {
+                guard !Task.isCancelled, self.state.phase == .answering else { return }
+                self.finishAnswer(Self.digest(results))  // the model refused or failed: the top result says it
+            }
+        }
+    }
+
+    /// Without the on-device model: the top result's own words.
+    nonisolated static func digest(_ results: [WebSearch.Result]) -> String {
+        guard let top = results.first else { return "" }
+        return top.snippet.isEmpty ? top.title : "\(top.title): \(top.snippet)"
+    }
+
+    private func finishAnswer(_ text: String) {
+        state.answer.text = text
+        state.answer.isDone = true
+        // Sources take a moment longer: they're there to be clicked.
+        dismiss(after: Self.readingTime(text) + (state.answer.sources.isEmpty ? .zero : .seconds(4)))
+    }
+
+    private func searchInBrowser(_ query: String) {
         guard let url = Self.searchURL(query) else { return }
         NSWorkspace.shared.open(url)
         state.transition(to: .acting(ActionBadge(symbol: "magnifyingglass", label: "Searching the web")))

@@ -2,7 +2,7 @@
 
 Yappy is private dictation for non-native English speakers on macOS, with voice
 commands built in. Everything runs on the Mac. After the first model download,
-it makes no network calls.
+it goes online only for the daily version check (can be turned off) and, if chosen, searches in the notch.
 
 The repository has two planes:
 
@@ -23,7 +23,7 @@ plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.m
 | Action command latency (p99) | < 50 ms | "press enter", "scratch that", "new line" |
 | Dictation commit latency (p99) | < 250 ms | hotkey release → text at the cursor |
 | Local Q&A time to first token (p99) | < 250 ms | "Yappy search this", "Yappy answer" |
-| Network calls | 0 | after the first model download |
+| Network calls | version check, searches | after the first model download |
 
 ## 2. Base models
 
@@ -125,6 +125,10 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     the user named, and an app has to be installed. The actions open apps, sites and the last
     download, control media, arrange the front window, set a timer and start an email. Nothing is
     sent, deleted or bought. Cases are in `MacActionTests`; the planner's, with `YAPPY_LOCAL_MODEL=1`.
+  - `WebSearch`: "Yappy, search …" asks `search.heyyappy.com` (the Worker in `search/`) for five
+    results when the user picks Settings › General › Search results › Notch; the on-device model
+    answers from them in the notch, with the sources. By default, or if the server is busy or down,
+    the search opens in the browser.
 
     Everything that uses it has a path without it.
 - **`System/`**

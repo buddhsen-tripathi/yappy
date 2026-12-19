@@ -71,13 +71,22 @@ enum LocalModel {
 
     /// A short answer, streamed: each element is the answer so far.
     static func answer(_ question: String, context: String?) -> AsyncThrowingStream<String, Error> {
+        stream(context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question, instructions: Prompts.answer)
+    }
+
+    /// A short answer to a web search from its results only, streamed.
+    static func summarize(_ query: String, results: [WebSearch.Result]) -> AsyncThrowingStream<String, Error> {
+        let listed = results.enumerated().map { "[\($0.offset + 1)] \($0.element.title): \($0.element.snippet)" }
+        return stream("Search: \(query)\n\nResults:\n" + listed.joined(separator: "\n"), instructions: Prompts.search)
+    }
+
+    private static func stream(_ prompt: String, instructions: String) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             #if canImport(FoundationModels)
             if #available(macOS 26.0, *), isAvailable {
                 let task = Task {
                     do {
-                        let session = LanguageModelSession(instructions: Prompts.answer)
-                        let prompt = context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question
+                        let session = LanguageModelSession(instructions: instructions)
                         for try await snapshot in session.streamResponse(to: prompt) {
                             continuation.yield(snapshot.content)
                         }
@@ -116,6 +125,11 @@ enum LocalModel {
         static let answer = """
             You answer questions asked out loud, in at most three short sentences of plain text. No lists, no \
             markdown, no preamble.
+            """
+        static let search = """
+            You answer a web search from its results, in at most three short sentences of plain text. Use only \
+            what the results say. If they don't answer it, say so in one sentence. No lists, no markdown, no \
+            preamble, no result numbers.
             """
         static let plan = """
             The user spoke a request to the assistant on their Mac. Choose the action it asks for:

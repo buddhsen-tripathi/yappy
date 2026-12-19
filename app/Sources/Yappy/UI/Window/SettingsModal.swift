@@ -146,6 +146,15 @@ private struct GeneralSettings: View {
                     }
                     .fixedSize()
                 }
+                SettingsRow("Search results", subtitle: store.prefs.searchInNotch
+                             ? "Sends what you search to heyyappy.com" : "Opens your browser") {
+                    Picker("Search results", selection: $store.prefs.searchInNotch) {
+                        Text("Browser").tag(false)
+                        Text("Notch").tag(true)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
                 SettingsRow("Launch at login") {
                     Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
@@ -263,7 +272,7 @@ private struct PrivacySettings: View {
         VStack(alignment: .leading, spacing: 26) {
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "lock.shield").foregroundStyle(Theme.Palette.accent)
-                Text("Everything stays on this Mac.").font(Theme.Typography.title)
+                Text("Your voice stays on this Mac.").font(Theme.Typography.title)
                 Spacer()
                 Link("How it works", destination: URL(string: "https://heyyappy.com/privacy")!)
                     .font(Theme.Typography.body)

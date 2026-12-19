@@ -25,8 +25,9 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
 
 ## Ground rules
 
-- **Privacy first.** Yappy makes no network calls after the model is in place. Don't add analytics,
-  crash reporting, update checks or any other traffic. Anything the app stores stays in
+- **Privacy first.** After the model is in place, Yappy talks to the network only for the daily
+  version check (can be turned off) and searches in the notch (opt-in). Don't add analytics, crash
+  reporting or any other traffic. Anything the app stores stays in
   `~/Library/Application Support/Yappy/`, and the user can see and clear it.
 - **Small footprint.** Dictation must stay under ~700 MB of memory and ~250 ms p99 from key release to
   text. Say what a change costs in memory or latency if it could cost either.

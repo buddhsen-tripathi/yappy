@@ -153,6 +153,8 @@ struct UISnapshots {
              "Fifteen percent of 240 is 36. Add it to the bill and you pay 276 in total, or split two ways, 138 each."),
             ("answer-long", [.listening, .transcribing, .answering], false, String(repeating:
              "Put-call parity ties a European call and put with the same strike and expiry: C − P = S − K·e^(−rT). ", count: 5)),
+            ("search", [.listening, .transcribing, .answering], false,
+             "The James Webb Space Telescope launched on December 25, 2021, from French Guiana on an Ariane 5."),
         ]
         for (name, phases, handsFree, text) in cases {
             try shoot("notch-\(name)", size: NSSize(width: 640, height: 340), { w in
@@ -172,7 +174,11 @@ struct UISnapshots {
                 for phase in phases { _ = w.state.transition(to: phase) }
                 w.state.isHandsFree = handsFree
                 if phases.last == .answering {
-                    w.state.answer = Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
+                    w.state.answer = name == "search"
+                        ? Answer(question: "When did James Webb launch", text: text, isDone: true,
+                                 sources: ["https://en.wikipedia.org/wiki/JWST", "https://www.nasa.gov/webb", "https://www.esa.int/Webb"]
+                                    .compactMap(URL.init(string:)))
+                        : Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
                 } else {
                     w.state.liveText = text
                 }

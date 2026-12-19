@@ -137,10 +137,20 @@ final class DictationController {
         }
     }
 
+    /// Installed apps' names, read off the main thread and at most every few minutes: settings change
+    /// often (a microphone pick), apps rarely.
+    private func installedAppNames() async -> [String] {
+        if let cached = installedApps, ContinuousClock.now - cached.at < .seconds(300) { return cached.names }
+        let names = await Task.detached(priority: .utility) { AppEntry.installed().map(\.name) }.value
+        installedApps = (names, .now)
+        return names
+    }
+    private var installedApps: (names: [String], at: ContinuousClock.Instant)?
+
     /// Re-weights the booster when vocabulary, commands or languages change. Cheap: no model reload.
     private func configureEngine() async {
         guard let engine, let bundle else { return }
-        let config = store.prefs.boostConfig(for: bundle.profile, apps: AppEntry.installed().map(\.name))
+        let config = store.prefs.boostConfig(for: bundle.profile, apps: await installedAppNames())
         guard config != boostConfig else { return }
         boostConfig = config
         await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed,

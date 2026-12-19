@@ -111,6 +111,18 @@ struct UISnapshots {
         }
     }
 
+    @Test func popoverMicrophones() throws {
+        let long = AudioInputDevice(id: 2, uid: "long", name: "Elgato Wave:3 USB Studio Condenser Microphone (Left Channel)")
+        MicrophoneRow.preview = ([AudioInputDevice(id: 1, uid: "air", name: "MacBook Air Microphone"), long],
+                                 "MacBook Air Microphone")
+        defer { MicrophoneRow.preview = nil }
+        for (name, uid) in [("popover-mic-auto", String?.none), ("popover-mic-long", "long")] {
+            try shoot(name, size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
+                MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
+            }, setup: { $0.store.prefs.microphoneUID = uid })
+        }
+    }
+
     @Test func updateAvailable() throws {
         try shoot("popover-update", size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
             MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)

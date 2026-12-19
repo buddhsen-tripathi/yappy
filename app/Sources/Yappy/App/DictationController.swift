@@ -774,11 +774,14 @@ final class DictationController {
             // Right after a dictation, ask whether this changes it, alongside the plan.
             let previous = recent?.inserted.trimmingCharacters(in: .whitespacesAndNewlines)
             async let change = previous == nil ? nil : LocalModel.change(previous: previous!, request: request)
+            async let lookup = LocalModel.needsLookup(request)
             let draft = await LocalModel.plan(request)
             if let recent, let guess = await change, let self, self.fixLast(recent, guess: guess, said: request) {
                 return
             }
             guard let self, self.state.phase == .transcribing else { return }
+            // Live facts (rates, prices, weather) aren't in the model: look them up instead of guessing.
+            if draft?.kind == .answer, await lookup { return self.search(request) }
             let action = draft.flatMap { MacAction.validated($0, request: request, apps: AppEntry.installed()) }
             guard let action else { return otherwise?(self) ?? self.answer(request) }
             Log.dictation.info("mac action: \(action.badge.symbol, privacy: .public)")

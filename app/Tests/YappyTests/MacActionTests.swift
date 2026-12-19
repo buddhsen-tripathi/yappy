@@ -140,6 +140,27 @@ struct PlannerTests {
         ("remind me in five minutes", .timer),
     ]
 
+    /// Questions about things that change are looked up; the rest are answered.
+    static let lookups: [(String, Bool)] = [
+        ("what's the current ten dollars to INR conversion", true),
+        ("what's the weather in Lagos today", true),
+        ("how is the Apple stock doing", true),
+        ("who won the match last night", true),
+        ("what's fifteen multiplied by two forty", false),
+        ("who wrote Things Fall Apart", false),
+        ("how do I open Preview?", false),
+        ("why does Safari keep crashing", true),  // troubleshooting: the web knows more
+        ("what's the capital of Peru", false),
+        ("explain what a CoreML model is", false),
+    ]
+
+    @Test(arguments: lookups)
+    func looksUp(_ question: String, _ expected: Bool) async {
+        let needs = await LocalModel.needsLookup(question)
+        print("lookup \(question) -> \(needs)")
+        #expect(needs == expected)
+    }
+
     @Test(arguments: cases)
     func plans(_ request: String, _ expected: MacAction.Draft.Kind) async {
         let start = ContinuousClock.now
@@ -147,6 +168,23 @@ struct PlannerTests {
         print("plan \(request) -> \(String(describing: draft)) in \(ContinuousClock.now - start)")
         #expect(draft?.kind == expected)
         if request == "set a timer for ten minutes" { #expect(draft?.minutes == 10) }
+    }
+
+    /// Arithmetic goes through the calculator: exact, whether the numbers are said or written.
+    static let sums: [(String, String)] = [
+        ("What's fifteen multiplied by two forty?", "3600"),
+        ("What's fifteen multiplied by two hundred and forty?", "3600"),
+        ("What's 15% of 240?", "36"),
+        ("What's 1234 times 5678?", "7006652"),
+        ("What's 2 to the power of 16?", "65536"),
+    ]
+
+    @Test(arguments: sums)
+    func answersSums(_ question: String, _ expected: String) async throws {
+        var text = ""
+        for try await snapshot in LocalModel.answer(question, context: nil) { text = snapshot }
+        print("answer \(question) -> \(text)")
+        #expect(text.replacingOccurrences(of: ",", with: "").contains(expected))
     }
 
     /// Right after a dictation, a request to change it is found, and holds up against the text;

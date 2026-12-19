@@ -69,6 +69,19 @@ enum LocalModel {
         return nil
     }
 
+    /// Whether answering a question needs facts that change and have to be looked up now (rates, prices,
+    /// weather, news), which the on-device model doesn't have.
+    static func needsLookup(_ question: String) async -> Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.lookup)
+            return (try? await session.respond(to: "Question: \(question)", generating: Lookup.self,
+                                               options: GenerationOptions(sampling: .greedy)).content.needsCurrentInfo) ?? false
+        }
+        #endif
+        return false
+    }
+
     /// What a "Yappy, …" request asks for: something to do on the Mac, or an answer. Only a proposal:
     /// `MacAction.validated` checks it against the request before anything runs.
     static func plan(_ request: String) async -> MacAction.Draft? {
@@ -87,7 +100,8 @@ enum LocalModel {
 
     /// A short answer, streamed: each element is the answer so far.
     static func answer(_ question: String, context: String?) -> AsyncThrowingStream<String, Error> {
-        stream(context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question, instructions: Prompts.answer)
+        stream(context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question, instructions: Prompts.answer,
+               calculator: true)
     }
 
     /// A short answer to a web search from its results only, streamed.
@@ -96,13 +110,14 @@ enum LocalModel {
         return stream("Search: \(query)\n\nResults:\n" + listed.joined(separator: "\n"), instructions: Prompts.search)
     }
 
-    private static func stream(_ prompt: String, instructions: String) -> AsyncThrowingStream<String, Error> {
+    private static func stream(_ prompt: String, instructions: String, calculator: Bool = false) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             #if canImport(FoundationModels)
             if #available(macOS 26.0, *), isAvailable {
                 let task = Task {
                     do {
-                        let session = LanguageModelSession(instructions: instructions)
+                        let session = calculator ? LanguageModelSession(tools: [CalculatorTool()], instructions: instructions)
+                                                 : LanguageModelSession(instructions: instructions)
                         for try await snapshot in session.streamResponse(to: prompt) {
                             continuation.yield(snapshot.content)
                         }
@@ -140,7 +155,8 @@ enum LocalModel {
             """
         static let answer = """
             You answer questions asked out loud, in at most three short sentences of plain text. No lists, no \
-            markdown, no preamble.
+            markdown, no preamble. Write every number in digits, never in words. For any arithmetic, use the calculate tool and give \
+            its result; never work it out yourself.
             """
         static let search = """
             You answer a web search from its results, in at most three short sentences of plain text. Use only \
@@ -176,6 +192,11 @@ enum LocalModel {
             "it should say Mariam"). A question, or a request to do something else ("pause the music", \
             "what's 15% of 240"), doesn't change the text.
             """
+        static let lookup = """
+            Decide whether answering the question needs facts that change and must be looked up now: prices, \
+            exchange rates, weather, news, sports scores, stock prices, opening hours, today's events. General \
+            knowledge, how-to questions, definitions and arithmetic don't.
+            """
         static let rewrite = """
             Rewrite the text as the instruction asks. Keep its meaning and the speaker's voice, and don't add \
             details it doesn't have. Reply with the rewritten text only, no quotes or preamble.
@@ -208,6 +229,13 @@ struct Change {
     var old: String
     @Guide(description: "What replaces them; empty if none")
     var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct Lookup {
+    @Guide(description: "True if the answer depends on current information that must be looked up now")
+    var needsCurrentInfo: Bool
 }
 
 @available(macOS 26.0, *)

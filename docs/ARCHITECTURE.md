@@ -125,6 +125,9 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     the user named, and an app has to be installed. The actions open apps, sites and the last
     download, control media, arrange the front window, set a timer and start an email. Nothing is
     sent, deleted or bought. Cases are in `MacActionTests`; the planner's, with `YAPPY_LOCAL_MODEL=1`.
+    Installed apps' names are boosted in decoding only after the wake word (`PhraseBooster`), and
+    matched by spelling, then by sound. On synthetic accents ("Yappy, open <app>", 8 voices × 30
+    apps, `AppNameTests`) the right app went from 222 to 234 of 240.
   - `WebSearch`: "Yappy, search …" asks `search.heyyappy.com` (the Worker in `search/`) for five
     results when the user picks Settings › General › Search results › Notch; the on-device model
     answers from them in the notch, with the sources. By default, or if the server is busy or down,

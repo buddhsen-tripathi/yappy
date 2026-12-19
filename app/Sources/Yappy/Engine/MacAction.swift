@@ -64,12 +64,22 @@ enum MacAction: Equatable, Sendable {
         }
     }
 
-    /// An installed app whose name the user said.
+    /// An installed app whose name the user said: the user's own words, not only the model's, have
+    /// to lead to it ("recast" leads to Raycast; a model that names an app nobody said doesn't).
     private static func app(_ target: String, said: [String], apps: [AppEntry]) -> MacAction? {
-        guard let app = AppEntry.match(target, in: apps),
-              !Set(words(app.name)).isDisjoint(with: said) || said.joined().contains(normalized(app.name))
-        else { return nil }
+        guard let app = AppEntry.match(target, in: apps), saysName(of: app, in: said) else { return nil }
         return .openApp(app.url, name: app.name)
+    }
+
+    /// Whether some run of up to four of the words said matches `app` by itself.
+    static func saysName(of app: AppEntry, in said: [String]) -> Bool {
+        for length in 1...4 where length <= said.count {
+            for start in 0...(said.count - length)
+            where AppEntry.match(said[start..<(start + length)].joined(separator: " "), in: [app]) != nil {
+                return true
+            }
+        }
+        return false
     }
 
     /// A website whose name the user said.
@@ -167,7 +177,8 @@ struct AppEntry: Equatable, Sendable {
     }
 
     /// The app a spoken name means: the same name, a name made of the words said ("chrome" is Google
-    /// Chrome), or one that sounds the same. The shortest name wins a tie.
+    /// Chrome), one spelled almost the same, or one that sounds the same ("recast" is Raycast, "cloud"
+    /// is Claude). The shortest name wins a tie; among sound-alikes, the closest spelling.
     static func match(_ spoken: String, in apps: [AppEntry]) -> AppEntry? {
         let target = MacAction.normalized(spoken)
         let said = Set(MacAction.words(spoken))
@@ -175,6 +186,19 @@ struct AppEntry: Equatable, Sendable {
         let byLength = apps.sorted { $0.name.count < $1.name.count }
         if let exact = byLength.first(where: { MacAction.normalized($0.name) == target }) { return exact }
         if let named = byLength.first(where: { said.isSubset(of: Set(MacAction.words($0.name))) }) { return named }
-        return byLength.first { Phonetics.jaroWinkler(MacAction.normalized($0.name), target) >= 0.92 }
+        if let spelled = byLength.first(where: { Phonetics.jaroWinkler(MacAction.normalized($0.name), target) >= 0.92 }) {
+            return spelled
+        }
+        // By sound: the same consonant skeleton, or nearly, and not wildly different spelling.
+        let sound = Phonetics.metaphone(target)
+        guard target.count >= 4, sound.count >= 2 else { return nil }
+        let close = byLength.filter { app in
+            let name = MacAction.normalized(app.name), nameSound = Phonetics.metaphone(name)
+            let spelling = Phonetics.jaroWinkler(name, target)
+            return (nameSound == sound && spelling >= 0.8)
+                || (sound.count >= 4 && Phonetics.jaroWinkler(nameSound, sound) >= 0.93 && spelling >= 0.85)
+        }
+        return close.max { Phonetics.jaroWinkler(MacAction.normalized($0.name), target)
+                           < Phonetics.jaroWinkler(MacAction.normalized($1.name), target) }
     }
 }

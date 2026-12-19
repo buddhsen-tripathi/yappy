@@ -139,8 +139,10 @@ struct Preferences: Codable, Equatable, Sendable {
     private enum LegacyKeys: String, CodingKey { case englishOnly }
 
     /// The booster for a bundle: boosted phrases, and the letters of the languages the user speaks.
-    func boostConfig(for profile: DecodingProfile?) -> Keyterms.Config {
-        Keyterms.Config(keyterms: keyterms(for: profile), englishOnly: true, allowed: SpokenLanguage.allowed(languages))
+    /// `apps`: installed apps' names, boosted only after "Yappy".
+    func boostConfig(for profile: DecodingProfile?, apps: [String] = []) -> Keyterms.Config {
+        Keyterms.Config(keyterms: keyterms(for: profile), englishOnly: true, allowed: SpokenLanguage.allowed(languages),
+                        afterWake: Keyterms.appNames(apps))
     }
 
     /// What the speech engine boosts: enabled vocabulary plus enabled command phrases.

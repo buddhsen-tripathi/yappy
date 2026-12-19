@@ -140,10 +140,11 @@ final class DictationController {
     /// Re-weights the booster when vocabulary, commands or languages change. Cheap: no model reload.
     private func configureEngine() async {
         guard let engine, let bundle else { return }
-        let config = store.prefs.boostConfig(for: bundle.profile)
+        let config = store.prefs.boostConfig(for: bundle.profile, apps: AppEntry.installed().map(\.name))
         guard config != boostConfig else { return }
         boostConfig = config
-        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed)
+        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed,
+                               afterWake: config.afterWake)
     }
 
     // MARK: Model

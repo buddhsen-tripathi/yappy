@@ -47,4 +47,25 @@ struct PhraseBoosterTests {
         #expect(terms["Yappy"] == nil && terms["yappy"] == nil)
         #expect(terms["press enter"] == 3)
     }
+
+    @Test func appNamesAreBoostedOnlyAfterTheWakeWord() throws {
+        let vocabulary = ["▁Yappy", ",", "▁open", "▁Obsidian", "▁I", "▁love", "▁hey"]
+        let booster = try #require(PhraseBooster(keyterms: [:], vocabulary: vocabulary, englishOnly: false,
+                                                 afterWake: ["Obsidian": 4]))
+        func lastStep(_ tokens: [String]) -> Double {
+            var state = booster.start, weight = 0.0
+            for token in tokens { (state, weight) = booster.advance(state, token: vocabulary.firstIndex(of: token)!) }
+            return weight
+        }
+        #expect(lastStep(["▁Yappy", ",", "▁open", "▁Obsidian"]) > 0)
+        #expect(lastStep(["▁hey", "▁Yappy", ",", "▁open", "▁Obsidian"]) > 0)
+        #expect(lastStep(["▁I", "▁love", "▁Obsidian"]) == 0)  // dictation is left alone
+    }
+
+    @Test func appNamesAreSaidTheWayPeopleSayThem() {
+        let names = Keyterms.appNames(["zoom.us", "Slack", "1"])
+        #expect(names["zoom"] == Keyterms.appNameWeight)
+        #expect(names["Slack"] == Keyterms.appNameWeight)
+        #expect(names["1"] == nil)
+    }
 }

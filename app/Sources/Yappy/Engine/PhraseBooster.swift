@@ -11,6 +11,16 @@ struct PhraseBooster: Sendable {
     struct State: Hashable, Sendable {
         var wake: FirstWord?
         var phrases: PhraseTrie.State?
+        /// The opening words, read until it's clear whether they're the wake word.
+        var head: Head?
+        /// After "Yappy": the phrases only a request uses (installed apps' names).
+        var command: PhraseTrie.State?
+    }
+
+    /// The word being read at the start of an utterance, and how many fillers came before it.
+    struct Head: Hashable, Sendable {
+        var word = ""
+        var fillers = 0
     }
 
     /// Wake-word machine state: active until the first word of the utterance ends.
@@ -25,6 +35,7 @@ struct PhraseBooster: Sendable {
     let start: State
     private let wake: PhraseTrie?
     private let phrases: PhraseTrie?
+    private let afterWake: PhraseTrie?
     private let englishOnly: Bool
     /// Non-ASCII characters English-only lets through: the letters of the user's other languages.
     private let allowed: Set<Unicode.Scalar>
@@ -32,7 +43,10 @@ struct PhraseBooster: Sendable {
     private let pieces: [[Unicode.Scalar]]
 
     /// `nil` when there is nothing to apply.
-    init?(keyterms: [String: Double], vocabulary: [String], englishOnly: Bool, allowed: Set<Unicode.Scalar> = []) {
+    /// `afterWake`: phrases boosted only once the utterance has opened with the wake word, so an app
+    /// called "Notes" or "Music" is heard in "Yappy, open Notes" and left alone in ordinary dictation.
+    init?(keyterms: [String: Double], vocabulary: [String], englishOnly: Bool, allowed: Set<Unicode.Scalar> = [],
+          afterWake: [String: Double] = [:]) {
         // Boost lower-case and capitalized forms; ASR casing varies.
         var wakeForms: [String: Double] = [:], otherForms: [String: Double] = [:]
         for (term, weight) in keyterms {
@@ -42,12 +56,18 @@ struct PhraseBooster: Sendable {
                 else { otherForms[form] = max(otherForms[form] ?? 0, weight) }
             }
         }
+        var commandForms: [String: Double] = [:]
+        for (term, weight) in afterWake where weight > 0 {
+            for form in Set([term, term.lowercased()]) { commandForms[form] = max(commandForms[form] ?? 0, weight) }
+        }
         wake = wakeForms.isEmpty ? nil : PhraseTrie(wakeForms)
         phrases = otherForms.isEmpty ? nil : PhraseTrie(otherForms)
+        self.afterWake = commandForms.isEmpty ? nil : PhraseTrie(commandForms)
         self.englishOnly = englishOnly
         self.allowed = allowed
-        guard wake != nil || phrases != nil || englishOnly else { return nil }
-        start = State(wake: wake.map { FirstWord(inner: $0.start) }, phrases: phrases?.start)
+        guard wake != nil || phrases != nil || self.afterWake != nil || englishOnly else { return nil }
+        start = State(wake: wake.map { FirstWord(inner: $0.start) }, phrases: phrases?.start,
+                      head: self.afterWake == nil ? nil : Head())
         pieces = vocabulary.map { Array($0.replacingOccurrences(of: "▁", with: " ").unicodeScalars) }
     }
 
@@ -75,14 +95,38 @@ struct PhraseBooster: Sendable {
             state.phrases = ns
             weight += w
         }
+        if let head = state.head { state.head = nil; read(head, ch, into: &state) }
+        if let afterWake, let s = state.command {
+            let (ns, w) = afterWake.step(s, ch)
+            state.command = ns
+            weight += w
+        }
         if englishOnly, !ch.isASCII, !allowed.contains(ch) { weight -= Self.nonEnglishPenalty }
         return weight
+    }
+
+    /// Reads the opening words a character at a time: the wake word turns on the request phrases;
+    /// any other first word (after at most one filler, "hey Yappy") means this is dictation.
+    private func read(_ head: Head, _ ch: Unicode.Scalar, into state: inout State) {
+        var head = head
+        if PhraseTrie.isWordCategory(ch) || ch == "'" {
+            guard head.word.unicodeScalars.count < 12 else { return }  // too long to be either
+            head.word.unicodeScalars.append(contentsOf: String(ch).lowercased().unicodeScalars)
+            state.head = head
+        } else if head.word.isEmpty {
+            state.head = head  // spaces before the first word
+        } else if CommandRouter.wakeStrength(head.word) == 2 {
+            state.command = afterWake?.start
+        } else if head.fillers == 0, CommandLexicon.leadingFillers.contains(head.word) {
+            state.head = Head(word: "", fillers: 1)
+        }
     }
 
     private func potential(_ state: State) -> Double {
         var total = 0.0
         if let wake, let s = state.wake, s.active, let inner = s.inner { total += wake.potential(inner) }
         if let phrases, let s = state.phrases { total += phrases.potential(s) }
+        if let afterWake, let s = state.command { total += afterWake.potential(s) }
         return total
     }
 }
@@ -174,6 +218,21 @@ enum Keyterms {
         var keyterms: [String: Double]
         var englishOnly: Bool
         var allowed: Set<Unicode.Scalar> = []
+        /// Boosted only after the wake word: the names of installed apps.
+        var afterWake: [String: Double] = [:]
+    }
+
+    static let appNameWeight = 4.0
+
+    /// Installed apps' names as people say them: "zoom.us" is "zoom".
+    static func appNames(_ names: [String]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for name in names {
+            let spoken = name.split(separator: ".").first.map(String.init) ?? name
+            guard spoken.count >= 2, spoken.contains(where: \.isLetter) else { continue }
+            out[spoken] = appNameWeight
+        }
+        return out
     }
 
     static let app: [String: Double] = [

@@ -72,6 +72,25 @@ struct MacActionTests {
         #expect(check(.openLatestDownload, said: "open my last download") == .openLatestDownload)
     }
 
+    @Test func appsMatchBySound() {
+        let apps = ["Raycast", "Claude", "Wispr Flow", "Calendar", "Slack"].map { AppEntry(name: $0, url: URL(filePath: "/Applications/\($0).app")) }
+        #expect(AppEntry.match("recast", in: apps)?.name == "Raycast")
+        #expect(AppEntry.match("cloud", in: apps)?.name == "Claude")
+        #expect(AppEntry.match("whisper flow", in: apps)?.name == "Wispr Flow")
+        #expect(AppEntry.match("the door", in: apps) == nil)
+        #expect(AppEntry.match("money", in: apps) == nil)
+    }
+
+    @Test func theUsersOwnWordsHaveToLeadToTheApp() {
+        let apps = ["Raycast", "Calendar"].map { AppEntry(name: $0, url: URL(filePath: "/Applications/\($0).app")) }
+        let open = { (target: String, said: String) in
+            MacAction.validated(MacAction.Draft(kind: .openApp, target: target), request: said, apps: apps)
+        }
+        #expect(open("Raycast", "open recast") == .openApp(URL(filePath: "/Applications/Raycast.app"), name: "Raycast"))
+        #expect(open("recast", "open recast") != nil)
+        #expect(open("Raycast", "open my calendar") == nil)  // the model named an app nobody said
+    }
+
     @Test func appMatchPrefersTheShortestName() {
         let apps = ["Notes", "Notes Helper", "Sticky Notes"].map { AppEntry(name: $0, url: URL(filePath: "/Applications/\($0).app")) }
         #expect(AppEntry.match("notes", in: apps)?.name == "Notes")

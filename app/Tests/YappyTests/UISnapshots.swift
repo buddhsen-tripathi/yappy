@@ -141,6 +141,7 @@ struct UISnapshots {
         let cases: [(String, [AppState.Phase], Bool, String)] = [
             ("hold", [.listening], false, ""),
             ("hold-words", [.listening], false, said),
+            ("hold-long", [.listening], false, Array(repeating: said + ".", count: 5).joined(separator: " ")),
             ("handsfree", [.listening], true, ""),
             ("transcribing", [.listening, .transcribing], false, said),
             ("badge", [.listening, .transcribing, .acting(ActionBadge(symbol: "return", label: "Enter"))], false, ""),
@@ -150,9 +151,11 @@ struct UISnapshots {
             ("thinking", [.listening, .transcribing, .answering], false, ""),
             ("answer", [.listening, .transcribing, .answering], false,
              "Fifteen percent of 240 is 36. Add it to the bill and you pay 276 in total, or split two ways, 138 each."),
+            ("answer-long", [.listening, .transcribing, .answering], false, String(repeating:
+             "Put-call parity ties a European call and put with the same strike and expiry: C − P = S − K·e^(−rT). ", count: 5)),
         ]
         for (name, phases, handsFree, text) in cases {
-            try shoot("notch-\(name)", size: NSSize(width: 640, height: 200), { w in
+            try shoot("notch-\(name)", size: NSSize(width: 640, height: 340), { w in
                 let layout = NotchLayout()
                 layout.notch = notch
                 return ZStack(alignment: .top) {

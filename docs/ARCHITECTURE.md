@@ -134,7 +134,7 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
 - **`UI/`**:
-  - the notch island (`NotchIsland`): listening, live words, badges with undo, and answers;
+  - the notch island (`NotchIsland`): listening, live words, badges with undo, and answers; it grows down to fit what it shows;
   - the floating pill, for screens without a notch;
   - the menu bar popover;
   - the main window (Home, Insights, Vocabulary, Commands);

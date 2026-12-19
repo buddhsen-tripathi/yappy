@@ -5,48 +5,89 @@
 <h1 align="center">Yappy</h1>
 
 <p align="center">
-  Private, on-device dictation for macOS, tuned for English spoken with an accent.<br>
-  Hold a key, speak, let go: the text lands where your cursor is.
+  <b>Private voice dictation and voice control for macOS, built for accented English.</b>
+</p>
+
+<p align="center">
+  <a href="https://heyyappy.com/download">Download</a> ·
+  <a href="https://heyyappy.com">Website</a> ·
+  <a href="https://heyyappy.com/model">Model</a> ·
+  <a href="https://heyyappy.com/privacy">Privacy</a>
 </p>
 
 ---
 
-Yappy is a menu bar app for Apple Silicon Macs. Speech recognition runs on the Neural Engine, so
-nothing you say leaves your Mac. It is built for people whose English isn't the accent most
-speech models were trained on, and it gets better at your names and words as you correct it.
+Hold a key, talk, and Yappy types what you said into any app.
+Start with "Yappy, …" and it answers, searches or does it for you.
+Speech recognition runs on your Mac, with a model fine-tuned for English spoken with an accent.
 
-This repository holds both halves:
+## Features
 
-- **`app/`**: the native macOS app (Swift 6, SwiftUI + AppKit, no third-party dependencies).
-- **the lab** (`src/yappy/`, `train/`): data, benchmarks, training and CoreML export for the
-  speech model, **`yappy-0.1-beta`**, a fine-tune of NVIDIA Parakeet TDT 0.6B v3.
+- **Dictate anywhere.** Hold Left ⌥, speak, let go. The text lands where your cursor is.
+- **Built for accents.** [`yappy-0.1-beta`](https://huggingface.co/Buddhsen/yappy-0.1-beta) is trained on 246 hours of accented English.
+- **Lives in the notch.** Your words appear as you speak.
+- **Fix it by voice.** Say "Thursday, not Tuesday" or "make it shorter" right after you dictate.
+- **Learns your words.** Add names and jargon, or correct a word once.
+- **Voice commands.** "Press enter", "new paragraph", "scratch that", or your own.
+- **Ask, search and do.** Answers, web searches, apps, music, windows, timers and email drafts.
+- **Private.** Your voice never leaves your Mac. No account, no analytics.
 
-## The app
+## Things to say
 
-- **Push to talk.** Hold Left ⌥ (or another key) and speak. Tap it instead for hands-free, and
-  tap again to finish.
-- **In the notch.** On a MacBook, Yappy grows out of the camera notch while it listens and shows
-  the words as they come. Other screens get a small floating pill.
-- **Types where you are.** Text goes into the focused field with a clipboard-preserving paste. If
-  nothing is focused, it stays on the clipboard and Yappy says so.
-- **Reads what you meant.** Say "question mark", "comma" or "thumbs up emoji" and get the symbol.
-  "Tuesday, sorry, Thursday" types Thursday. "Press enter" sends in chat apps and mail.
-- **Voice commands at the end of a sentence:** "… press enter", "new paragraph", "scratch that",
-  plus your own custom commands (shortcuts, snippets, apps, links).
-- **Change it by voice.** Right after a dictation, say "change Maria to Mariam", "Thursday, not
-  Tuesday", "actually, make that four" or "make it shorter". Click Yappy to undo.
-- **"Yappy, …"** asks Apple's on-device model (macOS 26 with Apple Intelligence): answers appear
-  in the notch, "Yappy, search …" opens a web search (or, if you choose, answers in the notch
-  with sources), "Yappy, open Safari" or "pause the music" does it, and "Yappy, make it more
-  formal" rewrites the selection or what you just said.
-- **Your vocabulary.** Names and jargon you add are boosted while decoding, live.
-- **Learns from your fixes.** Correct a word or two right after dictating, or use Fix on a
-  history row, and Yappy adds the term to your vocabulary. It never leaves your Mac.
-- **History.** Click a dictation to copy it, replay its audio, fix it or delete it. Recent clips are
-  kept locally (optional) and can be cleared at any time.
-- **Insights.** Words, speed and streaks, stored as counts only, never what you said.
+| Say | What happens |
+|---|---|
+| *anything, holding ⌥* | Typed where your cursor is |
+| "… question mark", "… thumbs up emoji" | The symbol |
+| "… press enter" | Enter; in a chat app, that sends |
+| "… send it" | Sends, in chat and mail apps |
+| "Thursday, not Tuesday" | Fixes what you just said |
+| "Yappy, what's 15% of 240?" | The answer, in the notch |
+| "Yappy, search best ramen in Lagos" | Your browser, or an answer with sources in the notch |
+| "Yappy, open Safari" · "open github dot com" | Opens it |
+| "Yappy, pause the music" · "next song" | Media keys |
+| "Yappy, put this window on the left" | Moves the window in front |
+| "Yappy, set a timer for 10 minutes" | Rings when it's done |
+| "Yappy, make it more formal" | Rewrites the selection, or what you just dictated |
+| "Yappy, undo" | Takes back Yappy's last change |
 
-Requirements: macOS 15 or later, Apple Silicon, and 450–600 MB of disk for the model.
+The full list is on the Commands page in the app. "Yappy, …" needs Apple Intelligence.
+
+## Install
+
+Download it from **[heyyappy.com/download](https://heyyappy.com/download)**.
+
+- macOS 15 or later on Apple Silicon.
+- About 500 MB of disk for the speech model, downloaded on first run.
+- "Yappy, …" needs macOS 26 with Apple Intelligence.
+- Yappy tells you when an update is out. It never installs anything itself.
+
+## Privacy
+
+Your voice is transcribed on your Mac and is never uploaded. There is no account and no analytics.
+
+Yappy goes online for three things, and you can check each one in the code:
+
+| When | What is sent | Code |
+|---|---|---|
+| First run | A download of the speech model from models.heyyappy.com, checked against pinned SHA-256s | `ModelRelease+Current.swift` |
+| Once a day | A fetch of heyyappy.com/version.json (off in Settings) | `UpdateCheck.swift` |
+| "Yappy, search …", only with results in the notch turned on | The search words, to search.heyyappy.com, which uses the TinyFish free tier and caches results for a day under a hash | `WebSearch.swift`, `search/` |
+
+- Answers, fixes and rewrites use Apple's on-device model (`LocalModel.swift`).
+- The microphone is on only while you hold the key or use hands-free.
+- Accessibility lets Yappy see where your cursor is and type there.
+- Your vocabulary, history, optional recordings and corrections stay in `~/Library/Application Support/Yappy/`. Settings › Privacy clears them.
+
+[heyyappy.com/privacy](https://heyyappy.com/privacy) lists everything Yappy reads, keeps and sends.
+
+## This repository
+
+- **`app/`**: the macOS app (Swift 6, SwiftUI + AppKit, no third-party dependencies).
+- **the lab** (`src/yappy/`, `train/`): data, benchmarks, training and CoreML export for the speech model.
+- **`search/`**: the Cloudflare Worker behind search.heyyappy.com.
+- **`site/`**: heyyappy.com.
+
+### Build from source
 
 ```bash
 hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (468 MB)
@@ -61,22 +102,6 @@ swift test --package-path app
 The app loads the first model bundle it finds: the one picked in Settings, `YAPPY_MODEL_PATH`, the
 copy inside the app, `~/Library/Application Support/Yappy/Models/`, then `exports/` in this repo, each
 under the name `yappy-0.1-beta-coreml`.
-
-### Privacy
-
-- No analytics or accounts. Yappy downloads its speech model once, from models.heyyappy.com, when you
-  ask; every file is checked against a SHA-256 pinned in the app (`ModelRelease+Current.swift`). After
-  that it works offline. Once a day it fetches heyyappy.com/version.json to tell you about a new
-  version (`UpdateCheck.swift`, off in Settings); it never installs anything itself. "Yappy, search …"
-  opens your browser; if you choose results in the notch, it sends only the search to
-  search.heyyappy.com (`search/`), which asks TinyFish and keeps results for a day under a hash of
-  the query. The model, your vocabulary, history, optional audio clips and corrections all live in
-  `~/Library/Application Support/Yappy/`, and each can be cleared in Settings › Privacy.
-- Accessibility is used to read focus (which app, where the cursor is) and to type. Microphone
-  access is used only while you hold the key or are in hands-free mode.
-- Apple's on-device model (`LocalModel.swift`) runs on your Mac. It only sees a "Yappy, …" request,
-  the dictation a spoken fix applies to, and, if you allow it, the window title and selected text.
-- [heyyappy.com/privacy](https://heyyappy.com/privacy) walks through every step from key to cursor.
 
 ## The model: yappy-0.1-beta
 
@@ -143,15 +168,19 @@ being imported straight from the checkout, and `src/yappy/` is what `import yapp
 | `app/` | the macOS app ([architecture](docs/ARCHITECTURE.md)) |
 | `src/yappy/asr.py`, `boosting.py` | Python ASR backends (CoreML, MLX) and the decoding-time English guard + phrase boosting the app mirrors |
 | `src/yappy/commands.py`, `pauses.py` | the reference command router (pause-aware trailing commands, "Yappy …" wake word) |
+| `src/yappy/intent/` | the shared examples and scorer for understanding what was said, for the small model planned for 1.0 |
 | `src/yappy/trainset/` | pipeline stage 1, the training set: source builders (`sources`, `extras`), command clips, repunctuation, the mix and its licence / leak checks, and `curate` (staging, packing, R2) |
 | `train/` | stages 2 and 3: GPU setup, the NeMo fine-tune (`phase2.sh`), CoreML export and compression |
 | `src/yappy/bench.py`, `evalsets/` | stage 4: `yappy-bench`, the accent bake-off and the `--public` benchmarks |
 | `results/` | benchmark and training reports (`yappy-0.1-beta-*` for the release; the rest are earlier lab runs) |
+| `search/` | the search.heyyappy.com Worker ([deploy](search/README.md)) |
+| `site/` | heyyappy.com (Astro, on Cloudflare) |
+| `tools/` | model release pins, Swift test fixtures, synthetic "Yappy, open <app>" clips |
 | `tests/`, `app/Tests/` | Python and Swift tests |
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short: keep it private and small, add tests, and only
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: keep it private and small, add tests, and
 train released models only on data that allows commercial use (CC0, CC BY, CC BY-SA, Apache-2.0; never NC).
 
 ## Licence and acknowledgements

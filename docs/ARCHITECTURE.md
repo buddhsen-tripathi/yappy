@@ -76,13 +76,14 @@ which compared encodings of the base checkpoint:
   - Whisper `*.en`: 30 s padding, native-accent bias.
   - large-v3-turbo: banned on this machine.
 
-**VAD:** Silero VAD on CoreML/ANE.
+**Pauses:** no VAD model. `PauseDetector` reads silence from the audio's energy around each word
+boundary, against a threshold that adapts to the recording's loudness.
 
-**Assistant / rewrite LLM:** 1.5–1.7B class (Qwen3-1.7B or Qwen2.5-1.5B-Instruct, 4-bit MLX).
-It never runs on plain dictation or fast-path commands, loads on demand, and is evicted when idle.
+**Assistant, fixes and rewrites:** Apple's on-device model through FoundationModels (macOS 26+, with
+Apple Intelligence on), with typed `@Generable` outputs. It never runs on plain dictation or
+fast-path commands. Nothing else is bundled; every feature that uses it has a path without it.
 
-**Context search:** Spotlight + SQLite FTS5 + sqlite-vec, with Apple NLContextualEmbedding or
-a ~45 MB embedder.
+Not built: context search over your files.
 
 ## 3. The app (`app/`, shipped)
 

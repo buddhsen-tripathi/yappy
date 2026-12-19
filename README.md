@@ -36,8 +36,9 @@ This repository holds both halves:
 - **Change it by voice.** Right after a dictation, say "change Maria to Mariam", "Thursday, not
   Tuesday", "actually, make that four" or "make it shorter". Click Yappy to undo.
 - **"Yappy, …"** asks Apple's on-device model (macOS 26 with Apple Intelligence): answers appear
-  in the notch, "Yappy, search …" opens a web search, and "Yappy, make it more formal" rewrites
-  the selection or what you just said.
+  in the notch, "Yappy, search …" opens a web search (or, if you choose, answers in the notch
+  with sources), "Yappy, open Safari" or "pause the music" does it, and "Yappy, make it more
+  formal" rewrites the selection or what you just said.
 - **Your vocabulary.** Names and jargon you add are boosted while decoding, live.
 - **Learns from your fixes.** Correct a word or two right after dictating, or use Fix on a
   history row, and Yappy adds the term to your vocabulary. It never leaves your Mac.
@@ -66,9 +67,11 @@ under the name `yappy-0.1-beta-coreml`.
 - No analytics or accounts. Yappy downloads its speech model once, from models.heyyappy.com, when you
   ask; every file is checked against a SHA-256 pinned in the app (`ModelRelease+Current.swift`). After
   that it works offline. Once a day it fetches heyyappy.com/version.json to tell you about a new
-  version (`UpdateCheck.swift`, off in Settings); it never installs anything itself. The model, your vocabulary, history, optional audio
-  clips and corrections all live in `~/Library/Application Support/Yappy/`, and each can be
-  cleared in Settings › Privacy.
+  version (`UpdateCheck.swift`, off in Settings); it never installs anything itself. "Yappy, search …"
+  opens your browser; if you choose results in the notch, it sends only the search to
+  search.heyyappy.com (`search/`), which asks TinyFish and keeps results for a day under a hash of
+  the query. The model, your vocabulary, history, optional audio clips and corrections all live in
+  `~/Library/Application Support/Yappy/`, and each can be cleared in Settings › Privacy.
 - Accessibility is used to read focus (which app, where the cursor is) and to type. Microphone
   access is used only while you hold the key or are in hands-free mode.
 - Apple's on-device model (`LocalModel.swift`) runs on your Mac. It only sees a "Yappy, …" request,

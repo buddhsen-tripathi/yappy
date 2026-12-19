@@ -117,7 +117,11 @@ final class NotchLayout {
 final class NotchHostingView: NSHostingView<NotchIslandView> {
     var onClick: (@MainActor () -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseUp(with event: NSEvent) { onClick?() }
+    /// SwiftUI sees the click first, so a source link opens; then the click does what it always does.
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        onClick?()
+    }
 }
 
 /// What the island shows; each has its own shape.
@@ -126,7 +130,7 @@ enum IslandMode: Equatable {
     case listening(handsFree: Bool, text: String)
     case transcribing(text: String)
     case badge(symbol: String, label: String, isError: Bool, canUndo: Bool)
-    case answer(question: String, text: String, isDone: Bool)
+    case answer(question: String, text: String, isDone: Bool, sources: [URL] = [])
 
     init(phase: AppState.Phase, handsFree: Bool, liveText: String, answer: Answer = Answer()) {
         switch phase {
@@ -136,7 +140,8 @@ enum IslandMode: Equatable {
             self = .badge(symbol: badge.symbol, label: badge.label, isError: false, canUndo: badge.canUndo)
         case .error(let message):
             self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true, canUndo: false)
-        case .answering: self = .answer(question: answer.question, text: answer.text, isDone: answer.isDone)
+        case .answering:
+            self = .answer(question: answer.question, text: answer.text, isDone: answer.isDone, sources: answer.sources)
         case .idle: self = .rest
         }
     }
@@ -252,7 +257,7 @@ struct NotchIslandView: View {
         switch mode {
         case .listening:
             VocalBarsMeter(levels: state.levels).frame(width: 20, height: 20)
-        case .transcribing, .answer(_, _, false):
+        case .transcribing, .answer(_, _, false, _):
             VocalBarsShimmer().frame(width: 20, height: 20)
         case .badge, .rest, .answer:
             Color.clear
@@ -301,10 +306,10 @@ struct NotchIslandView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-        case .answer(let question, let text, _):
+        case .answer(let question, let text, let isDone, let sources):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: "sparkles").foregroundStyle(Theme.Palette.markLight)
+                    Image(systemName: sources.isEmpty ? "sparkles" : "magnifyingglass").foregroundStyle(Theme.Palette.markLight)
                     Text(question).lineLimit(1).truncationMode(.tail)
                 }
                 .font(Theme.Typography.caption)
@@ -316,6 +321,9 @@ struct NotchIslandView: View {
                     .lineLimit(IslandMetrics.answerLines)
                     .truncationMode(.tail)
                     .animation(Theme.Motion.fade, value: text)
+                if isDone, !sources.isEmpty {
+                    SourceChips(sources: sources).transition(.opacity)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .rest:
@@ -349,8 +357,47 @@ struct NotchIslandView: View {
         case .listening(let handsFree, let text): (handsFree ? "Listening hands-free. " : "Listening. ") + text
         case .transcribing: "Transcribing"
         case .badge(_, let label, _, let canUndo): canUndo ? "\(label). Click to undo." : label
-        case .answer(let question, let text, _): "\(question). \(text)"
+        case .answer(let question, let text, _, let sources):
+            "\(question). \(text)" + (sources.isEmpty ? "" : " Sources: " + sources.compactMap(SourceChips.site).joined(separator: ", "))
         }
+    }
+}
+
+/// Where a search answer came from: the sites, numbered, each a link.
+struct SourceChips: View {
+    let sources: [URL]
+    static let shown = 3
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(sources.prefix(Self.shown).enumerated()), id: \.offset) { index, url in
+                if let site = Self.site(url) {
+                    Link(destination: url) {
+                        HStack(spacing: 4) {
+                            Text("\(index + 1)").foregroundStyle(Theme.Palette.markLight)
+                            Text(site).foregroundStyle(.white.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                        }
+                        .font(Theme.Typography.caption)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .help(url.absoluteString)
+                }
+            }
+        }
+    }
+
+    /// "en.wikipedia.org" → "wikipedia.org"; "www." and the like dropped.
+    static func site(_ url: URL) -> String? {
+        guard let host = url.host()?.lowercased() else { return nil }
+        let parts = host.split(separator: ".")
+        guard parts.count > 2 else { return host }
+        let shortTLDs: Set<Substring> = ["co", "com", "org", "net", "gov", "ac", "edu"]
+        let keep = shortTLDs.contains(parts[parts.count - 2]) && parts.count > 2 ? 3 : 2
+        return parts.suffix(keep).joined(separator: ".")
     }
 }
 

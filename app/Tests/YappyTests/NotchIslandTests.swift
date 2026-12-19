@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 import Testing
 @testable import Yappy
@@ -36,5 +37,12 @@ struct NotchIslandTests {
         #expect(kept.hasSuffix("w200"))
         #expect(kept.count <= 4 * IslandMetrics.transcriptCharactersPerLine)
         #expect(!kept.dropFirst().hasPrefix(" "))  // starts on a whole word
+    }
+
+    @Test func sourcesShowTheirSite() {
+        let site = { SourceChips.site(URL(string: $0)!) }
+        #expect(site("https://en.wikipedia.org/wiki/X") == "wikipedia.org")
+        #expect(site("https://www.bbc.co.uk/news") == "bbc.co.uk")
+        #expect(site("https://swift.org/x") == "swift.org")
     }
 }

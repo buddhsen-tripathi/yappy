@@ -30,4 +30,23 @@ struct LocalModelTests {
         #expect(last.contains("36"))
         print("answer:", last)
     }
+
+    @Test func searchSummariesUseOnlyTheResults() async throws {
+        let results = [
+            WebSearch.Result(title: "James Webb Space Telescope - Wikipedia", url: URL(string: "https://en.wikipedia.org/wiki/JWST")!,
+                             snippet: "JWST launched on 25 December 2021 on an Ariane 5 rocket from Kourou, French Guiana."),
+            WebSearch.Result(title: "Webb launch | NASA", url: URL(string: "https://www.nasa.gov/webb")!,
+                             snippet: "Webb lifted off at 7:20 a.m. EST on Dec. 25, 2021."),
+        ]
+        var last = ""
+        for try await text in LocalModel.summarize("when did james webb launch", results: results) { last = text }
+        print("summary:", last)
+        #expect(last.contains("2021"))
+        #expect(!last.contains("["))  // no result numbers in the text
+
+        var none = ""
+        let unrelated = [WebSearch.Result(title: "Bread recipes", url: URL(string: "https://example.com")!, snippet: "Flour, water, salt.")]
+        for try await text in LocalModel.summarize("who won the 2030 world cup", results: unrelated) { none = text }
+        print("unanswered:", none)
+    }
 }

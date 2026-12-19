@@ -8,6 +8,7 @@ final class DictationController {
     /// Keep recording this long after release: people let go as the last word ends.
     static let releaseTail: Duration = .milliseconds(120)
     static let badgeDuration: Duration = .milliseconds(1100)
+    static let timerBadgeDuration: Duration = .seconds(8)
     static let errorDuration: Duration = .seconds(3)
     static let copiedBadge = ActionBadge(symbol: "doc.on.clipboard", label: "Copied")
 
@@ -28,6 +29,7 @@ final class DictationController {
     /// Reads the character before the cursor while the user talks; awaited before the paste.
     private var focusTask: Task<FocusContext, Never>?
     private var dismissTask: Task<Void, Never>?
+    private var timerTask: Task<Void, Never>?
     /// Decodes finished phrases while the user is still talking; its value is what's done so far.
     private var streamTask: Task<ParakeetCoreML.Progress?, Never>?
     static let streamInterval: Duration = .milliseconds(300)
@@ -135,13 +137,24 @@ final class DictationController {
         }
     }
 
+    /// Installed apps' names, read off the main thread and at most every few minutes: settings change
+    /// often (a microphone pick), apps rarely.
+    private func installedAppNames() async -> [String] {
+        if let cached = installedApps, ContinuousClock.now - cached.at < .seconds(300) { return cached.names }
+        let names = await Task.detached(priority: .utility) { AppEntry.installed().map(\.name) }.value
+        installedApps = (names, .now)
+        return names
+    }
+    private var installedApps: (names: [String], at: ContinuousClock.Instant)?
+
     /// Re-weights the booster when vocabulary, commands or languages change. Cheap: no model reload.
     private func configureEngine() async {
         guard let engine, let bundle else { return }
-        let config = store.prefs.boostConfig(for: bundle.profile)
+        let config = store.prefs.boostConfig(for: bundle.profile, apps: await installedAppNames())
         guard config != boostConfig else { return }
         boostConfig = config
-        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed)
+        await engine.configure(keyterms: config.keyterms, englishOnly: config.englishOnly, allowed: config.allowed,
+                               afterWake: config.afterWake)
     }
 
     // MARK: Model
@@ -747,11 +760,56 @@ final class DictationController {
 
     // MARK: Assistant: "Yappy, …"
 
-    /// Answers a spoken question in the notch with the on-device model, streaming as it writes.
-    private func ask(_ question: String) {
+    /// "Yappy, …": does it when it's one of the Mac actions, and otherwise answers it in the notch
+    /// (or runs `otherwise`).
+    private func ask(_ question: String, otherwise: ((DictationController) -> Void)? = nil) {
         guard LocalModel.isAvailable else { return show(error: LocalModel.unavailableReason) }
+        let request = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard request.count > 4 else { return otherwise?(self) ?? answer(request) }
+        let pid = focus.pid
+        // The phase stays .transcribing (the shimmer) while the model decides.
+        Task { [weak self] in
+            let draft = await LocalModel.plan(request)
+            guard let self, self.state.phase == .transcribing else { return }
+            let action = draft.flatMap { MacAction.validated($0, request: request, apps: AppEntry.installed()) }
+            guard let action else { return otherwise?(self) ?? self.answer(request) }
+            Log.dictation.info("mac action: \(action.badge.symbol, privacy: .public)")
+            self.perform(action, frontmost: pid)
+        }
+    }
+
+    private func perform(_ action: MacAction, frontmost pid: pid_t?) {
+        if case .timer(let minutes) = action {
+            startTimer(minutes: minutes)
+        } else {
+            do { try MacActionRunner.run(action, frontmost: pid) } catch {
+                return show(error: error.localizedDescription)
+            }
+        }
+        state.transition(to: .acting(action.badge))
+        dismiss(after: Self.badgeDuration)
+    }
+
+    /// One timer at a time: a new one replaces it. It rings even with sounds off, since it was asked for.
+    private func startTimer(minutes: Int) {
+        timerTask?.cancel()
+        timerTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard !Task.isCancelled, let self else { return }
+            NSSound(named: "Glass")?.play()
+            switch self.state.phase {
+            case .idle, .acting, .error:
+                self.state.transition(to: .acting(ActionBadge(symbol: "timer", label: "Timer done · \(MacAction.duration(minutes))")))
+                self.dismiss(after: Self.timerBadgeDuration)
+            default: break
+            }
+        }
+    }
+
+    /// Answers a spoken question in the notch with the on-device model, streaming as it writes.
+    private func answer(_ question: String) {
         let context = store.prefs.shareFocusContext ? focus.addingWindowAndSelection() : nil
-        var question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        var question = question
         if question.isEmpty || ["this", "this.", "that"].contains(question.lowercased()) {
             guard context?.selectedText != nil else { return show(error: "Select something, then ask") }
             question = "Explain the selected text."
@@ -766,8 +824,7 @@ final class DictationController {
                     self.state.answer.text = text
                 }
                 guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
-                self.state.answer.isDone = true
-                self.dismiss(after: Self.readingTime(self.state.answer.text))
+                self.finishAnswer(self.state.answer.text)
             } catch {
                 guard let self, !Task.isCancelled, self.state.phase == .answering else { return }
                 Log.dictation.error("answer failed: \(error.localizedDescription, privacy: .public)")
@@ -799,6 +856,48 @@ final class DictationController {
             else { return show(error: "Select something, then search") }
             query = String(selected.prefix(300))
         }
+        guard store.prefs.searchInNotch else { return searchInBrowser(query) }
+        // The phase stays .transcribing (the shimmer) while the results come.
+        answerTask = Task { [weak self] in
+            let results: [WebSearch.Result]
+            do { results = try await WebSearch.search(query) } catch {
+                guard let self, !(error is CancellationError), self.state.phase == .transcribing else { return }
+                Log.dictation.error("search failed, opening the browser: \(String(describing: error), privacy: .public)")
+                return self.searchInBrowser(query)
+            }
+            guard let self, !Task.isCancelled, self.state.phase == .transcribing else { return }
+            guard !results.isEmpty else { return self.show(error: "Nothing found") }
+            self.state.answer = Answer(question: query.capitalizingFirst, sources: results.map(\.url))
+            self.state.transition(to: .answering)
+            guard LocalModel.isAvailable else { return self.finishAnswer(Self.digest(results)) }
+            do {
+                for try await text in LocalModel.summarize(query, results: results) {
+                    guard !Task.isCancelled, self.state.phase == .answering else { return }
+                    self.state.answer.text = text
+                }
+                guard !Task.isCancelled, self.state.phase == .answering else { return }
+                self.finishAnswer(self.state.answer.text)
+            } catch {
+                guard !Task.isCancelled, self.state.phase == .answering else { return }
+                self.finishAnswer(Self.digest(results))  // the model refused or failed: the top result says it
+            }
+        }
+    }
+
+    /// Without the on-device model: the top result's own words.
+    nonisolated static func digest(_ results: [WebSearch.Result]) -> String {
+        guard let top = results.first else { return "" }
+        return top.snippet.isEmpty ? top.title : "\(top.title): \(top.snippet)"
+    }
+
+    private func finishAnswer(_ text: String) {
+        state.answer.text = text
+        state.answer.isDone = true
+        // Sources take a moment longer: they're there to be clicked.
+        dismiss(after: Self.readingTime(text) + (state.answer.sources.isEmpty ? .zero : .seconds(4)))
+    }
+
+    private func searchInBrowser(_ query: String) {
         guard let url = Self.searchURL(query) else { return }
         NSWorkspace.shared.open(url)
         state.transition(to: .acting(ActionBadge(symbol: "magnifyingglass", label: "Searching the web")))
@@ -816,8 +915,9 @@ final class DictationController {
         guard LocalModel.isAvailable else { return show(error: LocalModel.unavailableReason) }
         let selection = store.prefs.shareFocusContext ? focus.addingWindowAndSelection().selectedText : nil
         let target = selection == nil ? typed.flatMap { stillBeforeCaret($0) ? $0 : nil } : nil
+        // Nothing to rewrite: "make this window full screen" is a request, so it goes to the planner.
         guard let source = selection ?? target?.inserted.trimmingCharacters(in: .whitespacesAndNewlines) else {
-            return show(error: "Select the text to rewrite")
+            return ask(instruction, otherwise: { $0.show(error: "Select the text to rewrite") })
         }
         let pid = focus.pid
         // The phase stays .transcribing (the shimmer) while the model writes.

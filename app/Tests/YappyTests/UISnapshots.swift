@@ -111,6 +111,18 @@ struct UISnapshots {
         }
     }
 
+    @Test func popoverMicrophones() throws {
+        let long = AudioInputDevice(id: 2, uid: "long", name: "Elgato Wave:3 USB Studio Condenser Microphone (Left Channel)")
+        MicrophoneRow.preview = ([AudioInputDevice(id: 1, uid: "air", name: "MacBook Air Microphone"), long],
+                                 "MacBook Air Microphone")
+        defer { MicrophoneRow.preview = nil }
+        for (name, uid) in [("popover-mic-auto", String?.none), ("popover-mic-long", "long")] {
+            try shoot(name, size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
+                MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
+            }, setup: { $0.store.prefs.microphoneUID = uid })
+        }
+    }
+
     @Test func updateAvailable() throws {
         try shoot("popover-update", size: NSSize(width: Theme.Size.popoverWidth, height: 560), { w in
             MenuBarPopover(state: w.state, store: w.store, navigation: w.navigation, history: w.history)
@@ -153,6 +165,8 @@ struct UISnapshots {
              "Fifteen percent of 240 is 36. Add it to the bill and you pay 276 in total, or split two ways, 138 each."),
             ("answer-long", [.listening, .transcribing, .answering], false, String(repeating:
              "Put-call parity ties a European call and put with the same strike and expiry: C − P = S − K·e^(−rT). ", count: 5)),
+            ("search", [.listening, .transcribing, .answering], false,
+             "The James Webb Space Telescope launched on December 25, 2021, from French Guiana on an Ariane 5."),
         ]
         for (name, phases, handsFree, text) in cases {
             try shoot("notch-\(name)", size: NSSize(width: 640, height: 340), { w in
@@ -172,7 +186,11 @@ struct UISnapshots {
                 for phase in phases { _ = w.state.transition(to: phase) }
                 w.state.isHandsFree = handsFree
                 if phases.last == .answering {
-                    w.state.answer = Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
+                    w.state.answer = name == "search"
+                        ? Answer(question: "When did James Webb launch", text: text, isDone: true,
+                                 sources: ["https://en.wikipedia.org/wiki/JWST", "https://www.nasa.gov/webb", "https://www.esa.int/Webb"]
+                                    .compactMap(URL.init(string:)))
+                        : Answer(question: "What's 15% of 240?", text: text, isDone: !text.isEmpty)
                 } else {
                     w.state.liveText = text
                 }

@@ -52,8 +52,10 @@ actor ParakeetCoreML {
     }
 
     /// Swaps the boosted phrases (vocabulary, custom commands) without reloading the models.
-    func configure(keyterms: [String: Double], englishOnly: Bool, allowed: Set<Unicode.Scalar> = []) {
-        booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly, allowed: allowed)
+    func configure(keyterms: [String: Double], englishOnly: Bool, allowed: Set<Unicode.Scalar> = [],
+                   afterWake: [String: Double] = [:]) {
+        booster = PhraseBooster(keyterms: keyterms, vocabulary: vocabulary, englishOnly: englishOnly, allowed: allowed,
+                                afterWake: afterWake)
     }
 
     /// Runs one short silent clip so the first real dictation doesn't pay for warm-up.

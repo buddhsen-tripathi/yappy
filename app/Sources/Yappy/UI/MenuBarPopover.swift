@@ -91,38 +91,65 @@ private struct RowSymbol: View {
 }
 
 /// The input to dictate from, one click away. Auto-detect follows System Settings › Sound.
-private struct MicrophoneRow: View {
+/// A menu with a one-line label in the room the row leaves: picking a device never resizes the
+/// popover, and a long name is cut short instead of pushing the row around.
+struct MicrophoneRow: View {
     @Bindable var store: PreferencesStore
     @State private var devices: [AudioInputDevice] = []
+    @State private var defaultName: String?
+    /// Stands in for Core Audio in UI snapshots.
+    @MainActor static var preview: (devices: [AudioInputDevice], defaultName: String?)?
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             RowSymbol(name: "mic.fill")
-            Text("Microphone").font(Theme.Typography.body)
-                .fixedSize()  // the label stays whole; a long device name gives way instead
+            Text("Microphone").font(Theme.Typography.body).fixedSize()
             Spacer(minLength: Theme.Spacing.s)
-            Picker("Microphone", selection: $store.prefs.microphoneUID) {
-                Text(autoLabel).tag(String?.none)
-                if !devices.isEmpty { Divider() }
-                ForEach(devices) { Text($0.name).tag(Optional($0.uid)) }
-                if let uid = store.prefs.microphoneUID, !devices.contains(where: { $0.uid == uid }) {
-                    Text("Disconnected device").tag(Optional(uid))
+            Menu {
+                Picker("Microphone", selection: $store.prefs.microphoneUID) {
+                    Text(autoLabel).tag(String?.none)
+                    if !devices.isEmpty { Divider() }
+                    ForEach(devices) { Text($0.name).tag(Optional($0.uid)) }
+                    if let uid = store.prefs.microphoneUID, !devices.contains(where: { $0.uid == uid }) {
+                        Text("Disconnected device").tag(Optional(uid))
+                    }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Text(current)
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Palette.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .buttonStyle(.borderless)
-            .truncationMode(.middle)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.visible)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .layoutPriority(-1)
+            .layoutPriority(-1)  // the row's width is fixed; the name takes what's left
+            .help(current)
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
-        .onAppear { devices = AudioDevices.inputs() }
+        .task { await load() }
     }
 
-    private var autoLabel: String {
-        AudioDevices.defaultInputName().map { "Auto · \($0)" } ?? "Auto-detect"
+    /// What's chosen, as the row shows it.
+    private var current: String {
+        guard let uid = store.prefs.microphoneUID else { return autoLabel }
+        return devices.first { $0.uid == uid }?.name ?? (devices.isEmpty ? "…" : "Disconnected device")
+    }
+
+    private var autoLabel: String { defaultName.map { "Auto · \($0)" } ?? "Auto-detect" }
+
+    /// Core Audio off the main thread: a slow device (Bluetooth waking up) can't hold up the popover.
+    private func load() async {
+        if let preview = Self.preview { (devices, defaultName) = preview; return }
+        let (found, name) = await Task.detached(priority: .userInitiated) {
+            (AudioDevices.inputs(), AudioDevices.defaultInputName())
+        }.value
+        devices = found
+        defaultName = name
     }
 }
 

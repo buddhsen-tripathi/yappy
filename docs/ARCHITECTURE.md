@@ -2,7 +2,7 @@
 
 Yappy is private dictation for non-native English speakers on macOS, with voice
 commands built in. Everything runs on the Mac. After the first model download,
-it makes no network calls.
+it goes online only for the daily version check (can be turned off) and, if chosen, searches in the notch.
 
 The repository has two planes:
 
@@ -23,7 +23,7 @@ plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.m
 | Action command latency (p99) | < 50 ms | "press enter", "scratch that", "new line" |
 | Dictation commit latency (p99) | < 250 ms | hotkey release → text at the cursor |
 | Local Q&A time to first token (p99) | < 250 ms | "Yappy search this", "Yappy answer" |
-| Network calls | 0 | after the first model download |
+| Network calls | version check, searches | after the first model download |
 
 ## 2. Base models
 
@@ -119,7 +119,19 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
       `Tests/YappyTests/Fixtures/intent.json` and `FollowUpTests`.
   - `LocalModel` wraps Apple's on-device model (FoundationModels, macOS 26+):
     - which words a fix like "make that Thursday" changes, checked against what was typed and said;
-    - rewrites and streamed answers.
+    - rewrites and streamed answers;
+    - `plan`: whether "Yappy, …" asks for one of the Mac actions, as a typed choice.
+  - `MacAction` checks a plan against the request before it runs: an app or site has to be one
+    the user named, and an app has to be installed. The actions open apps, sites and the last
+    download, control media, arrange the front window, set a timer and start an email. Nothing is
+    sent, deleted or bought. Cases are in `MacActionTests`; the planner's, with `YAPPY_LOCAL_MODEL=1`.
+    Installed apps' names are boosted in decoding only after the wake word (`PhraseBooster`), and
+    matched by spelling, then by sound. On synthetic accents ("Yappy, open <app>", 8 voices × 30
+    apps, `AppNameTests`) the right app went from 222 to 234 of 240.
+  - `WebSearch`: "Yappy, search …" asks `search.heyyappy.com` (the Worker in `search/`) for five
+    results when the user picks Settings › General › Search results › Notch; the on-device model
+    answers from them in the notch, with the sources. By default, or if the server is busy or down,
+    the search opens in the browser.
 
     Everything that uses it has a path without it.
 - **`System/`**
@@ -130,6 +142,8 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     nowhere. Within 30 s of a dictation into the same app, it reads that much text before the
     cursor, to check a spoken fix still applies.
   - `ClipStore`: the last 50 dictations (or all, by choice) as 16 kHz WAV, each with a note of the app, what was heard and what was typed. Optional.
+  - `MacActionRunner`: runs a checked action with Launch Services, the media keys and
+    Accessibility (for windows).
   - `UpdateCheck`: once a day, `heyyappy.com/version.json`; a newer version shows as "Update available" and links to the download. Nothing installs itself.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.

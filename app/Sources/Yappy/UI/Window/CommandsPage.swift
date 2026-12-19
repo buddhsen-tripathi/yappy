@@ -45,7 +45,7 @@ struct CommandsPage: View {
 
             BuiltInSection(title: "Built in", items: Self.builtIns)
             BuiltInSection(title: "Say “Yappy” first", items: Self.assistant,
-                           note: "Answers and rewrites need Apple Intelligence.")
+                           note: "Answers, rewrites and actions need Apple Intelligence.")
         }
         .sheet(item: $editing) { item in
             CommandEditor(command: item.command, isNew: item.isNew) { saved in
@@ -69,13 +69,18 @@ struct CommandsPage: View {
         ("new line", "Starts a new line.", "text.append"),
         ("new paragraph", "Leaves a blank line.", "paragraphsign"),
         ("scratch that", "Deletes your last dictation.", "delete.backward"),
-        ("undo", "Presses ⌘Z.", "arrow.uturn.backward"),
     ]
 
     private static let assistant: [(phrase: String, detail: String, symbol: String)] = [
         ("Yappy, <any question>", "Answers in the notch.", "sparkles"),
         ("Yappy, search …", "Searches the web.", "magnifyingglass"),
         ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),
+        ("Yappy, undo", "Takes back Yappy's last change, or presses ⌘Z.", "arrow.uturn.backward"),
+        ("Yappy, open Safari · github.com", "Opens an app, a website or your last download.", "arrow.up.forward.app"),
+        ("Yappy, pause the music", "Plays, pauses, skips and sets the volume.", "playpause"),
+        ("Yappy, put this window on the left", "Moves the window in front.", "rectangle.lefthalf.filled"),
+        ("Yappy, set a timer for 10 minutes", "Rings when it's done.", "timer"),
+        ("Yappy, email about …", "Starts a new email.", "envelope"),
     ]
 }
 

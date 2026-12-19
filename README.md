@@ -11,7 +11,8 @@
 <p align="center">
   <a href="https://heyyappy.com/download">Download</a> ·
   <a href="https://heyyappy.com">Website</a> ·
-  <a href="https://huggingface.co/Buddhsen/yappy-0.1-beta">Model</a> ·
+  <a href="https://heyyappy.com/how-it-works">How it works</a> ·
+  <a href="https://heyyappy.com/model">Models</a> ·
   <a href="https://heyyappy.com/privacy">Privacy</a>
 </p>
 
@@ -38,7 +39,8 @@ Speech recognition runs on your Mac, with a model fine-tuned for English spoken 
 |---|---|
 | *anything, holding ⌥* | Typed where your cursor is |
 | "… question mark", "… thumbs up emoji" | The symbol |
-| "… press enter" | Enter; in chat apps and mail, it sends |
+| "… press enter" | Enter; in a chat app, that sends |
+| "… send it" | Sends, in chat and mail apps |
 | "Thursday, not Tuesday" | Fixes what you just said |
 | "Yappy, what's 15% of 240?" | The answer, in the notch |
 | "Yappy, search best ramen in Lagos" | Your browser, or an answer with sources in the notch |
@@ -46,7 +48,7 @@ Speech recognition runs on your Mac, with a model fine-tuned for English spoken 
 | "Yappy, pause the music" · "next song" | Media keys |
 | "Yappy, put this window on the left" | Moves the window in front |
 | "Yappy, set a timer for 10 minutes" | Rings when it's done |
-| "Yappy, make it more formal" | Rewrites the selection |
+| "Yappy, make it more formal" | Rewrites the selection, or what you just dictated |
 | "Yappy, undo" | Takes back Yappy's last change |
 
 The full list is on the Commands page in the app. "Yappy, …" needs Apple Intelligence.
@@ -77,7 +79,12 @@ Yappy goes online for three things, and you can check each one in the code:
 - Accessibility lets Yappy see where your cursor is and type there.
 - Your vocabulary, history, optional recordings and corrections stay in `~/Library/Application Support/Yappy/`. Settings › Privacy clears them.
 
-[heyyappy.com/privacy](https://heyyappy.com/privacy) walks through every step from key to cursor.
+[heyyappy.com/privacy](https://heyyappy.com/privacy) lists everything Yappy reads, keeps and sends.
+
+## How it works
+
+[heyyappy.com/how-it-works](https://heyyappy.com/how-it-works) follows a dictation from the key to the cursor, stage by stage, with links to the code.
+[heyyappy.com/model](https://heyyappy.com/model) covers how the speech model was chosen, trained, tested and compressed for the Neural Engine.
 
 ## This repository
 

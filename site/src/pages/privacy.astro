@@ -1,210 +1,205 @@
 ---
 import Base from "../layouts/Base.astro";
-import VoiceLevel from "../components/VoiceLevel.astro";
 import { links } from "../links";
 
-// Every line here is what the app does today (app/Sources/Yappy): HotkeyMonitor, AudioCapture,
-// ParakeetCoreML, CommandRouter, IntentLayer, LocalModel, TextInjector, FocusContext, EditLearner,
-// ClipStore, StatsStore, Preferences, ModelDownload, UpdateCheck.
-const source = (path: string) => `${links.repo}/blob/main/app/Sources/Yappy/${path}`;
-
-// From the key going down to the words at your cursor.
-const steps = [
-  ["The key", "Yappy watches for your hotkey and Esc, and never records what you type.", "System/HotkeyMonitor.swift"],
-  ["The microphone", "Audio goes into a buffer in memory, and the microphone stops when you let go.", "Audio/AudioCapture.swift"],
-  ["The speech model", "Yappy's own model turns the audio into words on the Neural Engine, phrase by phrase as you talk.", "Engine/ParakeetCoreML.swift"],
-  ["Understanding", "Plain rules in Swift decide what's text and what's a command, and add the punctuation you say.", "Engine/IntentLayer.swift"],
-  ["Apple's model", "On Macs with Apple Intelligence, Apple's on-device model answers “Yappy, …” and works out fixes like “make that Thursday”.", "Engine/LocalModel.swift"],
-  ["Typing", "The words are pasted at your cursor, and your clipboard is put back.", "System/TextInjector.swift"],
-];
-
+// Every line here is what the app does today; the code is on GitHub for anyone to check.
 const sections = [
   {
-    title: "Your microphone",
+    title: "What it hears",
     items: [
-      "Yappy listens only while you hold the key, or in hands-free mode until you stop it.",
-      "The notch, or the pill on screens without one, shows whenever it's listening.",
-      "The audio is never saved unless you keep clips, and never leaves your Mac.",
-      "The audio is transcribed by the model on your Mac's Neural Engine.",
-    ],
-  },
-  {
-    title: "What it types",
-    items: [
-      "Your words are pasted at the cursor, and your clipboard is put back right after.",
-      "If there's nowhere to paste, they stay on your clipboard instead.",
-      "Commands like “press enter” are sent as key presses to the app you're in.",
+      "Yappy listens only while you hold the key, or until you stop hands-free listening.",
+      "The notch, or the pill on other screens, shows whenever it's listening.",
+      "Your speech is turned into text on your Mac, and never sent anywhere.",
     ],
   },
   {
     title: "What it reads on screen",
     items: [
       "The character before your cursor, to know whether to add a space.",
-      "The field you dictate into, just before a paste and a few seconds after, to learn from a word you fixed.",
-      "It never reads password fields or terminals.",
-      "Right after a dictation, the text before your cursor, back to where that dictation starts, to check a spoken fix still applies.",
-      "When you start with “Yappy, …”, the window title and selected text, for Apple's on-device model, unless you turn it off.",
+      "The field you dictate into, around each paste, to learn a word you fixed.",
+      "The text before your cursor right after a dictation, to check a spoken fix still applies.",
+      "For “Yappy, …” requests, the window title and selected text, unless you turn that off.",
+      "Never password fields or terminals.",
     ],
   },
   {
-    title: "The internet",
+    title: "What it sends",
     items: [
-      "Yappy downloads the model once, from models.heyyappy.com.",
-      "Every file is checked against a SHA-256 fingerprint built into the app.",
-      "Apple's on-device model runs on your Mac, with nothing sent to a server.",
-      "“Yappy, search …” opens the search in your browser.",
-      "If you choose search results in the notch, it sends the words you search to search.heyyappy.com, and nothing else.",
-      "Our server gets the results from TinyFish, on its free plan for now.",
-      "TinyFish keeps a log of the searches made with our key and may use them to improve its models.",
-      "Our server keeps each search's results for a day, filed under a hash of the words, so a repeat search is quick.",
-      "It doesn't record who searched.",
-      "Once a day it asks heyyappy.com for the latest version number, and you can turn that off.",
-      "Updates are never installed for you.",
-      "There are no accounts, analytics or crash reports.",
+      "The speech model, downloaded once from models.heyyappy.com and checked against a fingerprint.",
+      "A daily check for a new version, which you can turn off. Updates are never installed for you.",
+      "If you turn on search answers in the notch, the words of a “Yappy, search …” go to search.heyyappy.com.",
+      "That server gets results from TinyFish, which logs searches made with our key and may use them to improve its models.",
+      "It keeps results for a day, and doesn't record who searched.",
+      "Nothing else. There are no accounts, analytics or crash reports.",
+    ],
+  },
+  {
+    title: "What it keeps",
+    items: [
+      "The audio of your last 50 dictations, to replay them and learn from your fixes. You can turn this off, or keep them all.",
+      "Your fixes, as each dictation before and after.",
+      "Insights: word counts, timing and app names, never the text.",
+      "Your vocabulary, commands and settings.",
+      "Your history stays in memory, and is gone when you quit.",
+      "All of it stays on your Mac, and you can clear it in Settings › Privacy.",
+    ],
+  },
+  {
+    title: "Permissions",
+    items: [
+      "Microphone, to hear you while you dictate.",
+      "Accessibility, to notice the key, type for you, and read where you type.",
     ],
   },
 ];
 
-const kept = [
-  ["Your history", "In memory only", "Gone when you quit"],
-  ["Audio of your last 50 dictations, or all of them if you choose, each with what was heard and typed", "Yappy/clips", "Settings › Privacy"],
-  ["Your fixes: each dictation before and after", "Yappy/corrections.jsonl", "Settings › Privacy"],
-  ["Insights: word counts, timing, app names", "Yappy/stats.json", "Settings › Privacy"],
-  ["Vocabulary, commands and settings", "Yappy/preferences.json", "In the app"],
-];
-
-const permissions = [
-  ["Microphone", "To hear you while you dictate."],
-  ["Accessibility", "To notice the key, type for you, and read where you type."],
+// The places Yappy talks to, and when.
+const internet = [
+  ["models.heyyappy.com", "The model, once"],
+  ["heyyappy.com", "A daily version check"],
+  ["search.heyyappy.com", "Only if search is on"],
 ];
 ---
 
-<Base title="Privacy · Yappy">
-  <section class="intro">
-    <div class="container">
-      <p class="label">Privacy</p>
+<Base title="Privacy · Yappy" description="What Yappy hears, reads, sends and keeps.">
+  <div class="container rails">
+    <section class="band intro">
       <h1>Your voice stays on your Mac.</h1>
-      <div class="voice-path backdrop" aria-hidden="true">
-        <div class="step"><span class="tile"><VoiceLevel size={36} speaking /></span><p>Your voice</p></div>
-        <div class="connector"><i></i></div>
-        <div class="step"><span class="tile neural-engine">
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fbf6f1" stroke-width="1.5" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="3" /><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#ff8359" stroke="none" /></svg>
-        </span><p>Neural Engine</p></div>
-        <div class="connector"><i></i></div>
-        <div class="step"><span class="tile cursor-icon">Aa<i></i></span><p>Your app</p></div>
-      </div>
-    </div>
-  </section>
+      <p>Here's what Yappy hears, reads, sends and keeps.</p>
+    </section>
 
-  <section class="content">
-    <div class="container">
-      <div class="topic">
-        <h2>How it works</h2>
-        <ol class="card steps">
-          {steps.map(([name, what, path], i) => (
-            <li>
-              <span class="step-number">{i + 1}</span>
-              <div><p class="step-name">{name}</p><p>{what}</p></div>
-              <a class="mono" href={source(path)}>{path.split("/").pop()}</a>
-            </li>
-          ))}
-        </ol>
-      </div>
+    <section class="band">
+      <h2 class="title">How Yappy works</h2>
+      <!-- Wide screens: the Mac on the left, the internet on the right. -->
+      <svg class="diagram wide" viewBox="0 0 1000 400" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests that start with Yappy go to Apple's on-device model. The only connections out are the model download, a daily version check, and search if you turn it on.">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head" /></marker>
+        </defs>
+        <rect class="zone" x="10" y="10" width="690" height="380" rx="22" />
+        <text class="zone-label" x="38" y="50">Your Mac</text>
 
-      {sections.map((s) => (
-        <div class="topic">
-          <h2>{s.title}</h2>
-          <ul class="card">{s.items.map((t) => <li>{t}</li>)}</ul>
-        </div>
-      ))}
+        <rect class="node" x="38" y="160" width="160" height="76" rx="14" />
+        <text class="t" x="118" y="194" text-anchor="middle">Microphone</text>
+        <text class="s" x="118" y="216" text-anchor="middle">Audio in memory</text>
 
-      <div class="topic">
-        <h2>What it keeps</h2>
-        <div class="card table">
-          <div class="table-row table-head"><span>What</span><span>Where</span><span>Turn off or clear</span></div>
-          {kept.map(([what, where, off]) => (
-            <div class="table-row"><span>{what}</span><span class:list={{ mono: where.startsWith("Yappy/") }}>{where}</span><span>{off}</span></div>
-          ))}
-        </div>
-        <p class="note">Files live in <span class="mono">~/Library/Application Support/Yappy</span>.</p>
-      </div>
+        <rect class="node core" x="242" y="160" width="200" height="76" rx="14" />
+        <text class="t" x="342" y="194" text-anchor="middle">Yappy's speech model</text>
+        <text class="s" x="342" y="216" text-anchor="middle">Speech to text</text>
 
-      <div class="topic">
-        <h2>Permissions</h2>
-        <div class="card table two-column">
-          {permissions.map(([p, why]) => <div class="table-row"><span>{p}</span><span>{why}</span></div>)}
-        </div>
-      </div>
+        <rect class="node" x="498" y="84" width="176" height="76" rx="14" />
+        <text class="t" x="586" y="118" text-anchor="middle">Your app</text>
+        <text class="s" x="586" y="140" text-anchor="middle">Text and commands</text>
 
-      <div class="topic">
-        <h2>Check it yourself</h2>
-        <div class="card source-link">
-          <p>Every line of Yappy is open source.</p>
-          <a class="btn btn-main" href={links.repo}>Read the code</a>
-        </div>
+        <rect class="node" x="498" y="236" width="176" height="76" rx="14" />
+        <text class="t" x="586" y="270" text-anchor="middle">Apple's model</text>
+        <text class="s" x="586" y="292" text-anchor="middle">“Yappy, …” requests</text>
+
+        <path class="line" d="M198 198H246" marker-end="url(#arrow)" />
+        <path class="line" d="M432 198H462V122H492" marker-end="url(#arrow)" />
+        <path class="line" d="M462 198V274H492" marker-end="url(#arrow)" />
+
+        <text class="zone-label" x="760" y="50">The internet</text>
+        {internet.map(([host, when], i) => (
+          <g>
+            <path class="line dashed" d={`M700 ${118 + i * 104}H754`} />
+            <rect class="node far" x="760" y={80 + i * 104} width="230" height="76" rx="14" />
+            <text class="t small" x="875" y={114 + i * 104} text-anchor="middle">{host}</text>
+            <text class="s" x="875" y={136 + i * 104} text-anchor="middle">{when}</text>
+          </g>
+        ))}
+      </svg>
+
+      <!-- Narrow screens: the same, top to bottom. -->
+      <svg class="diagram tall" viewBox="0 0 360 720" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests that start with Yappy go to Apple's on-device model. The only connections out are the model download, a daily version check, and search if you turn it on.">
+        <defs>
+          <marker id="arrow-tall" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head" /></marker>
+        </defs>
+        <rect class="zone" x="4" y="4" width="352" height="420" rx="22" />
+        <text class="zone-label" x="26" y="40">Your Mac</text>
+
+        <rect class="node" x="90" y="64" width="180" height="72" rx="14" />
+        <text class="t" x="180" y="96" text-anchor="middle">Microphone</text>
+        <text class="s" x="180" y="118" text-anchor="middle">Audio in memory</text>
+
+        <rect class="node core" x="80" y="176" width="200" height="72" rx="14" />
+        <text class="t" x="180" y="208" text-anchor="middle">Yappy's speech model</text>
+        <text class="s" x="180" y="230" text-anchor="middle">Speech to text</text>
+
+        <rect class="node" x="22" y="318" width="150" height="80" rx="14" />
+        <text class="t" x="97" y="352" text-anchor="middle">Your app</text>
+        <text class="s" x="97" y="374" text-anchor="middle">Text and commands</text>
+
+        <rect class="node" x="188" y="318" width="150" height="80" rx="14" />
+        <text class="t" x="263" y="352" text-anchor="middle">Apple's model</text>
+        <text class="s" x="263" y="374" text-anchor="middle">“Yappy, …” requests</text>
+
+        <path class="line" d="M180 136V170" marker-end="url(#arrow-tall)" />
+        <path class="line" d="M180 248V280H97V312" marker-end="url(#arrow-tall)" />
+        <path class="line" d="M180 280H263V312" marker-end="url(#arrow-tall)" />
+
+        <text class="zone-label" x="26" y="474">The internet</text>
+        {internet.map(([host, when], i) => (
+          <g>
+            <rect class="node far" x="22" y={492 + i * 76} width="316" height="62" rx="14" />
+            <text class="t small" x="40" y={519 + i * 76}>{host}</text>
+            <text class="s" x="40" y={540 + i * 76}>{when}</text>
+          </g>
+        ))}
+      </svg>
+    </section>
+
+    {sections.map((s) => (
+      <section class="band split">
+        <h2 class="title">{s.title}</h2>
+        <ul>{s.items.map((t) => <li>{t}</li>)}</ul>
+      </section>
+    ))}
+
+    <section class="band split">
+      <h2 class="title">Check it yourself</h2>
+      <div>
+        <p class="lede">Yappy is open source, so anyone can read the code.</p>
+        <a class="btn btn-main" href={links.repo}>Read the code on GitHub</a>
       </div>
-    </div>
-  </section>
+    </section>
+  </div>
 </Base>
 
 <style>
-  .intro { padding: 80px 0 24px; }
-  h1 { margin: 0; font-size: clamp(32px, 4.2vw, 54px); line-height: 1.1; letter-spacing: -0.035em; }
+  .rails { border-inline: 1px solid var(--line); }
+  .band { padding: 64px 48px; border-top: 1px solid var(--line); }
+  .intro { border-top: 0; padding-top: 88px; }
+  h1 { margin: 0 0 12px; font: 500 clamp(34px, 4.6vw, 56px)/1.1 var(--sans); letter-spacing: -0.04em; }
+  .intro p { margin: 0; font-size: 18px; color: var(--ink-3); }
+  .title { margin: 0 0 32px; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
 
-  .voice-path { display: flex; align-items: center; justify-content: center; margin-top: 40px; padding: 64px 24px 56px; border-radius: 22px; }
-  .step { display: grid; justify-items: center; gap: 12px; }
-  .step p { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink-2); }
-  .tile {
-    display: grid; place-items: center; width: 84px; height: 84px; border-radius: 22px;
-    background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 30px -16px var(--shadow);
-  }
-  .tile.neural-engine { width: 104px; height: 104px; border-radius: 27px; background: #1a1816; border-color: rgba(255, 243, 230, 0.1); }
-  .tile.cursor-icon { display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; }
-  .tile.cursor-icon i { width: 2px; height: 26px; margin-left: 2px; background: var(--accent); animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .connector { position: relative; width: min(160px, 14vw); height: 2px; margin: 0 18px 30px; background-image: radial-gradient(circle, var(--ink-3) 1px, transparent 1.4px); background-size: 9px 2px; }
-  .connector i { position: absolute; top: -2px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: travel 1.8s linear infinite; }
-  .connector:last-of-type i { animation-delay: 0.9s; }
-  @keyframes travel { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 6px); opacity: 0; } }
+  .split { display: grid; grid-template-columns: 1fr 2.2fr; gap: 48px; align-items: start; }
+  .split .title { margin: 0; }
+  .split ul { list-style: none; margin: 0; padding: 0; }
+  .split li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--ink-2); }
+  .split li:first-child { border-top: 0; padding-top: 2px; }
+  .lede { margin: 0 0 20px; color: var(--ink-2); }
 
-  .content { padding: 40px 0 96px; }
-  .topic { display: grid; grid-template-columns: 1fr 2.2fr; gap: 40px; align-items: start; padding: 28px 0; }
-  .topic h2 { margin: 14px 0 0; font-size: 22px; }
-  .card { margin: 0; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
-  ul.card { padding: 4px 24px; list-style: none; }
-  ul.card li { position: relative; padding: 14px 0 14px 18px; color: var(--ink-2); }
-  ul.card li + li { border-top: 1px solid var(--line); }
-  ul.card li::before { content: ""; position: absolute; left: 0; top: 1.45em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-
-  ol.steps { padding: 4px 24px; list-style: none; }
-  ol.steps li { display: grid; grid-template-columns: 28px 1fr auto; gap: 14px; align-items: baseline; padding: 16px 0; }
-  ol.steps li + li { border-top: 1px solid var(--line); }
-  .step-number { font: 500 13px/1 var(--mono); color: var(--accent); }
-  ol.steps p { margin: 0; color: var(--ink-2); }
-  ol.steps .step-name { margin-bottom: 4px; color: var(--ink); font-weight: 500; }
-  ol.steps a { font-size: 12.5px; color: var(--ink-3); text-decoration: none; white-space: nowrap; }
-  ol.steps a:hover { color: var(--accent); }
-
-  .table { padding: 4px 24px; }
-  .table-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr; gap: 16px; padding: 14px 0; font-size: 15px; color: var(--ink-2); }
-  .table-row + .table-row { border-top: 1px solid var(--line); }
-  .table-row span:first-child { color: var(--ink); font-weight: 500; }
-  .table-row .mono { font-size: 13px; color: var(--ink-2); }
-  .table-head span, .table-head span:first-child { font: 500 12.5px/1.4 var(--mono); color: var(--ink-3); }
-  .two-column .table-row { grid-template-columns: 1fr 2.4fr; }
-  .note { margin: -12px 0 0; grid-column: 2; font-size: 14px; color: var(--ink-3); }
-
-  .source-link { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; }
-  .source-link p { margin: 0; color: var(--ink-2); }
+  /* The diagram follows the page's colours in light and dark. */
+  .diagram { display: block; width: 100%; height: auto; font-family: var(--sans); }
+  .diagram.tall { display: none; max-width: 420px; margin: 0 auto; }
+  .zone { fill: var(--bg-2); stroke: var(--line-2); }
+  .zone-label { font-size: 14px; font-weight: 600; fill: var(--ink-3); }
+  .node { fill: var(--card); stroke: var(--line-2); }
+  .node.core { fill: var(--accent-soft); stroke: var(--accent); }
+  .node.far { fill: none; stroke: var(--line-2); stroke-dasharray: 5 5; }
+  .t { font-size: 16px; font-weight: 600; fill: var(--ink); }
+  .t.small { font-size: 15px; }
+  .s { font-size: 13.5px; fill: var(--ink-3); }
+  .line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+  .line.dashed { stroke-dasharray: 4 5; }
+  .head { fill: var(--ink-3); }
 
   @media (max-width: 860px) {
-    .topic { grid-template-columns: 1fr; gap: 14px; }
-    .note { grid-column: 1; }
-    .table-row { grid-template-columns: 1fr; gap: 4px; }
-    .table-head { display: none; }
-    ol.steps li { grid-template-columns: 24px 1fr; }
-    ol.steps a { grid-column: 2; }
-    .tile { width: 64px; height: 64px; } .tile.neural-engine { width: 78px; height: 78px; }
-    .connector { margin: 0 8px 30px; }
+    .rails { border-inline: 0; }
+    .band { padding: 48px 0; }
+    .split { grid-template-columns: 1fr; gap: 16px; }
+    .diagram.wide { display: none; }
+    .diagram.tall { display: block; }
   }
 </style>

@@ -11,8 +11,7 @@
 <p align="center">
   <a href="https://heyyappy.com/download">Download</a> ·
   <a href="https://heyyappy.com">Website</a> ·
-  <a href="https://heyyappy.com/how-it-works">How it works</a> ·
-  <a href="https://heyyappy.com/model">Models</a> ·
+  <a href="https://heyyappy.com/model">Model</a> ·
   <a href="https://heyyappy.com/privacy">Privacy</a>
 </p>
 
@@ -80,11 +79,6 @@ Yappy goes online for three things, and you can check each one in the code:
 - Your vocabulary, history, optional recordings and corrections stay in `~/Library/Application Support/Yappy/`. Settings › Privacy clears them.
 
 [heyyappy.com/privacy](https://heyyappy.com/privacy) lists everything Yappy reads, keeps and sends.
-
-## How it works
-
-[heyyappy.com/how-it-works](https://heyyappy.com/how-it-works) follows a dictation from the key to the cursor, stage by stage, with links to the code.
-[heyyappy.com/model](https://heyyappy.com/model) covers how the speech model was chosen, trained, tested and compressed for the Neural Engine.
 
 ## This repository
 

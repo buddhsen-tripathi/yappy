@@ -148,4 +148,28 @@ struct PlannerTests {
         #expect(draft?.kind == expected)
         if request == "set a timer for ten minutes" { #expect(draft?.minutes == 10) }
     }
+
+    /// Right after a dictation, a request to change it is found, and holds up against the text;
+    /// other requests aren't changes.
+    static let afterDictation: [(String, String?)] = [
+        ("can you change Wednesday to Friday", "Hey, can we set up a meeting on Friday?"),
+        ("can it change Wednesday to Friday", "Hey, can we set up a meeting on Friday?"),
+        ("change Wednesday to Friday", "Hey, can we set up a meeting on Friday?"),
+        ("make that Thursday", "Hey, can we set up a meeting on Thursday?"),
+        ("it should say Monday, not Wednesday", "Hey, can we set up a meeting on Monday?"),
+        ("what's 15% of 240", nil),
+        ("pause the music", nil),
+        ("open Safari", nil),
+        ("what day is it today", nil),
+        ("set a timer for 10 minutes", nil),
+    ]
+
+    @Test(arguments: afterDictation)
+    func changesAfterDictation(_ request: String, _ expected: String?) async {
+        let previous = "Hey, can we set up a meeting on Wednesday?"
+        let guess = await LocalModel.change(previous: previous, request: request)
+        let result = guess.flatMap { FollowUp.accept(old: $0.old, new: $0.new, correction: request, previous: previous) }
+        print("change \(request) -> \(String(describing: guess)) -> \(String(describing: result))")
+        #expect(result == expected)
+    }
 }

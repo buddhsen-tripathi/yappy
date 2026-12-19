@@ -53,6 +53,22 @@ enum LocalModel {
         return nil
     }
 
+    /// Whether a "Yappy, …" request right after a dictation asks to change it ("Yappy, change
+    /// Wednesday to Friday"), and if so which words. Only a suggestion, checked like `fix`.
+    static func change(previous: String, request: String) async -> (old: String, new: String)? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.change)
+            let prompt = "Text the user just dictated: \(previous)\nRequest: \(request)"
+            guard let change = try? await session.respond(to: prompt, generating: Change.self,
+                                                          options: GenerationOptions(sampling: .greedy)).content,
+                  change.changesText else { return nil }
+            return (change.old, change.new)
+        }
+        #endif
+        return nil
+    }
+
     /// What a "Yappy, …" request asks for: something to do on the Mac, or an answer. Only a proposal:
     /// `MacAction.validated` checks it against the request before anything runs.
     static func plan(_ request: String) async -> MacAction.Draft? {
@@ -154,6 +170,12 @@ enum LocalModel {
             the email is about, in a few words. Otherwise empty.
             minutes: for timer, its length in minutes. Otherwise 0.
             """
+        static let change = """
+            The user dictated some text, then spoke a request to the assistant. Decide whether the request \
+            asks to change words in that text ("change Wednesday to Friday", "can you make that Thursday", \
+            "it should say Mariam"). A question, or a request to do something else ("pause the music", \
+            "what's 15% of 240"), doesn't change the text.
+            """
         static let rewrite = """
             Rewrite the text as the instruction asks. Keep its meaning and the speaker's voice, and don't add \
             details it doesn't have. Reply with the rewritten text only, no quotes or preamble.
@@ -173,6 +195,18 @@ struct Fix {
     @Guide(description: "The exact words from the previous text that the correction replaces, copied character for character")
     var old: String
     @Guide(description: "What replaces them")
+    var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct Change {
+    // Generated first, so the words are only picked when the request is a change.
+    @Guide(description: "True only if the request asks to change words in the dictated text")
+    var changesText: Bool
+    @Guide(description: "The exact words from the dictated text that change, copied character for character; empty if none")
+    var old: String
+    @Guide(description: "What replaces them; empty if none")
     var new: String
 }
 

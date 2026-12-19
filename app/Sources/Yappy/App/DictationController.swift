@@ -474,7 +474,7 @@ final class DictationController {
         if let assistant = parsed.actions.first(where: { $0.kind.isAssistant }) {
             record()
             switch assistant.kind {
-            case .ask: ask(assistant.arg)
+            case .ask: ask(assistant.arg, lastTyped: typed)
             case .search: search(assistant.arg)
             default: rewrite(instruction: assistant.arg, lastTyped: typed)
             }
@@ -760,22 +760,40 @@ final class DictationController {
 
     // MARK: Assistant: "Yappy, …"
 
-    /// "Yappy, …": does it when it's one of the Mac actions, and otherwise answers it in the notch
+    /// "Yappy, …": does it when it's one of the Mac actions, changes the dictation just before when
+    /// it asks for that ("Yappy, change Wednesday to Friday"), and otherwise answers it in the notch
     /// (or runs `otherwise`).
-    private func ask(_ question: String, otherwise: ((DictationController) -> Void)? = nil) {
+    private func ask(_ question: String, lastTyped typed: Typed? = nil, otherwise: ((DictationController) -> Void)? = nil) {
         guard LocalModel.isAvailable else { return show(error: LocalModel.unavailableReason) }
         let request = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard request.count > 4 else { return otherwise?(self) ?? answer(request) }
         let pid = focus.pid
+        let recent = typed.flatMap { $0.pid == pid && stillBeforeCaret($0) ? $0 : nil }
         // The phase stays .transcribing (the shimmer) while the model decides.
         Task { [weak self] in
+            // Right after a dictation, ask whether this changes it, alongside the plan.
+            let previous = recent?.inserted.trimmingCharacters(in: .whitespacesAndNewlines)
+            async let change = previous == nil ? nil : LocalModel.change(previous: previous!, request: request)
             let draft = await LocalModel.plan(request)
+            if let recent, let guess = await change, let self, self.fixLast(recent, guess: guess, said: request) {
+                return
+            }
             guard let self, self.state.phase == .transcribing else { return }
             let action = draft.flatMap { MacAction.validated($0, request: request, apps: AppEntry.installed()) }
             guard let action else { return otherwise?(self) ?? self.answer(request) }
             Log.dictation.info("mac action: \(action.badge.symbol, privacy: .public)")
             self.perform(action, frontmost: pid)
         }
+    }
+
+    /// Makes the change to the last dictation that the request asked for, if it holds up against the
+    /// text (the same check as a correction without the wake word).
+    private func fixLast(_ typed: Typed, guess: (old: String, new: String), said: String) -> Bool {
+        guard undoneGuesses[focus.bundleID ?? "", default: 0] < 2, state.phase == .transcribing,
+              let result = FollowUp.accept(old: guess.old, new: guess.new, correction: said, previous: typed.inserted)
+        else { return false }
+        retype(typed, as: result, badge: ActionBadge(symbol: "pencil.line", label: "Fixed", canUndo: true), guessed: true)
+        return true
     }
 
     private func perform(_ action: MacAction, frontmost pid: pid_t?) {

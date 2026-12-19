@@ -242,7 +242,9 @@ struct NotchIslandView: View {
         }
         .frame(width: mode.width(around: notch), alignment: .top)
         .fixedSize(horizontal: false, vertical: true)  // as tall as what it shows; line limits cap it
-        .clipped()
+        // Clipped to the outline, not the frame: text fading out as the island shrinks never shows
+        // in the ears beside it.
+        .clipShape(NotchShape(earRadius: IslandMetrics.earRadius, bottomRadius: mode == .rest ? 6 : IslandMetrics.bottomRadius))
         .background(NotchShape(earRadius: IslandMetrics.earRadius, bottomRadius: mode == .rest ? 6 : IslandMetrics.bottomRadius)
             .fill(.black))
         .contentShape(NotchShape(earRadius: 0, bottomRadius: IslandMetrics.bottomRadius))

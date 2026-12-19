@@ -37,8 +37,4 @@ struct NotchIslandTests {
         #expect(kept.count <= 4 * IslandMetrics.transcriptCharactersPerLine)
         #expect(!kept.dropFirst().hasPrefix(" "))  // starts on a whole word
     }
-
-    @Test func neverOutgrowsItsCanvas() {
-        #expect(IslandMetrics.maxHeight <= NotchIslandController.canvas.height)
-    }
 }

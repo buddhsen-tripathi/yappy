@@ -124,7 +124,6 @@ enum SpokenText {
 
         var trailingPunctuation: String { String(text.reversed().prefix { ".,;:!?".contains($0) }.reversed()) }
         mutating func dropTrailingPunctuation() { while let last = text.last, ".,;:".contains(last) { text.removeLast() } }
-        var startsUpper: Bool { text.first?.isUppercase ?? false }
         mutating func capitalize() { if let first = text.first, first.isLowercase { text = first.uppercased() + text.dropFirst() } }
     }
 

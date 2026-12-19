@@ -33,7 +33,8 @@ final class NotchIslandController {
     private let state: AppState
     private let store: PreferencesStore
     private let layout = NotchLayout()
-    /// Room for the island's biggest shape; everything transparent passes clicks through.
+    /// Room for the island's biggest shape (a notch, an answer's question and `answerLines` lines);
+    /// everything transparent passes clicks through.
     nonisolated static let canvas = NSSize(width: 640, height: 340)
 
     init(state: AppState, store: PreferencesStore, onClick: @escaping @MainActor () -> Void = {}) {
@@ -159,7 +160,7 @@ enum IslandMode: Equatable {
     }
 
     /// The island's width around a notch: the notch alone at rest, wings while listening, wider when
-    /// something hangs below. Its height follows what it shows (`NotchIslandView`), up to `maxHeight`.
+    /// something hangs below. Its height follows what it shows (`NotchIslandView`), capped by line limits.
     func width(around notch: NotchMetrics) -> CGFloat {
         let ears = 2 * IslandMetrics.earRadius
         let wings = notch.width + 2 * IslandMetrics.wing + ears
@@ -193,8 +194,6 @@ enum IslandMetrics {
     static let answerLines = 12
     /// Fewer than fit on a line of the transcript at its width, so trimmed text never wraps past the limit.
     static let transcriptCharactersPerLine = 52
-    /// The most it can grow (a notch, the question and `answerLines` lines), within the panel's canvas.
-    static let maxHeight: CGFloat = 320
 }
 
 struct NotchIslandView: View {

@@ -131,7 +131,7 @@ under the name `yappy-0.1-beta-coreml`.
 | Base | [`nvidia/parakeet-tdt-0.6b-v3`](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) |
 | Training data | 246 h of commercially licensed speech: accented English (NPTEL, Earnings-22, Svarah, Nigerian English, speechocean762, Myanmar English, Mexico learners, VoxPopuli), AMI meetings, LibriSpeech-PC replay, and Kokoro-82M command clips |
 | Format | CoreML: 4-bit palettes on the encoder's feed-forward layers, int8 elsewhere; Neural Engine |
-| Licence | CC BY-SA 4.0 (weights), MIT (code) |
+| Licence | CC BY-SA 4.0 (weights), GPL-3.0 (code) |
 | Download | [huggingface.co/Buddhsen/yappy-0.1-beta](https://huggingface.co/Buddhsen/yappy-0.1-beta): NeMo weights and the CoreML bundle |
 
 Details, attribution, limitations and the evaluation protocol are in
@@ -206,7 +206,7 @@ train released models only on data that allows commercial use (CC0, CC BY, CC BY
 
 ## Licence and acknowledgements
 
-- **Code:** [MIT](LICENSE).
+- **Code:** [GPL-3.0](LICENSE), © 2026 Buddhsen Tripathi. Versions you share must stay open under the same licence, and keep the credit in [NOTICE](NOTICE).
 - **Model weights:** CC BY-SA 4.0. `yappy-0.1-beta` is derived from NVIDIA Parakeet TDT 0.6B v3
   (© NVIDIA, CC BY 4.0).
 - **In the app:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Yappy Dive runs Google's Gemma 4 E2B

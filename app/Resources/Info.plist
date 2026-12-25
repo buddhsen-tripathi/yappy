@@ -32,6 +32,8 @@
 	<true/>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Yappy opens your newest download when you ask it to.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Buddhsen Tripathi. Free software under the GNU GPL, version 3.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Yappy listens only while you hold the key, or in hands-free mode until you stop it, and transcribes on this Mac.</string>
 </dict>

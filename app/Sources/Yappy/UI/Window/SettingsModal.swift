@@ -84,6 +84,16 @@ private struct SectionList: View {
             .font(Theme.Typography.caption)
             .foregroundStyle(Theme.Palette.inkTertiary)
             .padding(.horizontal, 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("© 2026 Buddhsen Tripathi")
+                Link("Free software, GPL-3.0", destination: URL(string: "https://github.com/buddhsen-tripathi/yappy/blob/main/NOTICE")!)
+                    .help("You can share and change it under the same licence. It comes with no warranty.")
+            }
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Palette.inkTertiary)
+            .tint(Theme.Palette.inkTertiary)
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
         }
         .padding(.horizontal, 10)
         .padding(.top, 24)

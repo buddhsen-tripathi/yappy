@@ -51,6 +51,7 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp "$BIN" "$BUNDLE/Contents/MacOS/Yappy"
 cp "$APP_DIR/Resources/Info.plist" "$BUNDLE/Contents/Info.plist"
+cp "$REPO/LICENSE" "$REPO/NOTICE" "$BUNDLE/Contents/Resources/"
 # llama.cpp, for Yappy Dive: only the part this Mac's kind of chip runs.
 mkdir -p "$BUNDLE/Contents/Frameworks"
 FRAMEWORK="$BUNDLE/Contents/Frameworks/llama.framework"

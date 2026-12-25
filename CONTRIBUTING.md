@@ -59,5 +59,5 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
 Include your macOS version, Mac model, what you said (or a description of it), what Yappy typed and
 what you expected. Please don't attach recordings of other people.
 
-By contributing, you agree that your contributions are licensed under the MIT License (code) and,
+By contributing, you agree that your contributions are licensed under the GNU GPL, version 3 (code) and,
 for model weights, CC BY-SA 4.0.

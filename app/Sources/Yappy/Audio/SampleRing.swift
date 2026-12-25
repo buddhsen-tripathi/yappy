@@ -35,10 +35,13 @@ final class SampleRing: Sendable {
     }
 
     /// All buffered samples, oldest first, without emptying the ring.
-    func snapshot() -> [Float] {
+    func snapshot() -> [Float] { snapshot(clearing: false) }
+
+    private func snapshot(clearing: Bool) -> [Float] {
         storage.withLock { s in
             let n = max(s.buffer.count, 1)
             let start = (s.write - s.count + n) % n
+            defer { if clearing { (s.count, s.write) = (0, 0) } }
             return start + s.count <= n
                 ? Array(s.buffer[start..<(start + s.count)])
                 : Array(s.buffer[start...] + s.buffer[..<s.write])
@@ -59,6 +62,10 @@ final class SampleRing: Sendable {
             return out
         }
     }
+
+    /// All buffered samples, oldest first, emptied but with the storage kept: for reading a microphone
+    /// that stays on many times a second.
+    func take() -> [Float] { snapshot(clearing: true) }
 
     var count: Int { storage.withLock { $0.count } }
 }

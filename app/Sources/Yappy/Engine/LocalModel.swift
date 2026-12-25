@@ -69,6 +69,28 @@ enum LocalModel {
         return nil
     }
 
+    /// What a question needs before it can be answered.
+    enum Inquiry: Equatable, Sendable {
+        /// Something in the app in front: what its button, command or setting might be called, likeliest first.
+        case control(names: [String])
+        case other
+    }
+
+    /// Whether a question is about finding or doing something in the app in front ("where's the path
+    /// bar?", "how do I export this?"), which Yappy can point at.
+    static func inquire(_ question: String, app: String) async -> Inquiry {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.inquire)
+            guard let sorted = try? await session.respond(to: "App they're using: \(app)\nQuestion: \(question)", generating: SortedQuestion.self,
+                                                          options: GenerationOptions(sampling: .greedy)).content,
+                  sorted.isAboutTheApp, !sorted.controlNames.isEmpty else { return .other }
+            return .control(names: sorted.controlNames)
+        }
+        #endif
+        return .other
+    }
+
     /// Whether answering a question needs facts that change and have to be looked up now (rates, prices,
     /// weather, news), which the on-device model doesn't have.
     static func needsLookup(_ question: String) async -> Bool {
@@ -93,6 +115,32 @@ enum LocalModel {
             else { return nil }
             guard !plan.isQuestion else { return MacAction.Draft(kind: .answer) }
             return MacAction.Draft(kind: plan.action.kind, target: plan.target, minutes: plan.minutes)
+        }
+        #endif
+        return nil
+    }
+
+    /// Which of these controls does what the user asked about: one of `choices` word for word, or nil
+    /// when none does. The model can only answer with one of them, so it never makes a control up. It
+    /// says what the user wants first: choosing straight away got 74% right, this way 82%.
+    static func pick(_ request: String, app: String, from choices: [String]) async -> String? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable, !choices.isEmpty {
+            let none = "None of these"
+            let answer = DynamicGenerationSchema(name: "Choice", properties: [
+                .init(name: "wants", description: "What the user wants to happen, in at most six words",
+                      schema: DynamicGenerationSchema(type: String.self)),
+                .init(name: "control", description: "The control that does it",
+                      schema: DynamicGenerationSchema(name: "Control", anyOf: choices + [none])),
+            ])
+            guard let schema = try? GenerationSchema(root: answer, dependencies: []) else { return nil }
+            let session = LanguageModelSession(instructions: Prompts.pick)
+            let prompt = "App: \(app)\nControls:\n\((choices + [none]).joined(separator: "\n"))\n\nThe user asks: \(request)"
+            guard let picked = try? await session.respond(to: prompt, schema: schema,
+                                                          options: GenerationOptions(sampling: .greedy)).content
+                .value(String.self, forProperty: "control")
+            else { return nil }
+            return picked == none ? nil : picked
         }
         #endif
         return nil
@@ -186,11 +234,26 @@ enum LocalModel {
             the email is about, in a few words. Otherwise empty.
             minutes: for timer, its length in minutes. Otherwise 0.
             """
+        static let pick = """
+            The user asks where something is, or how to do something, in the Mac app they're using. You get \
+            controls from that app. Say what they want to happen, then choose the control that does it, even if \
+            it's called something else ("get back the tab I closed" is "Reopen Closed Tab"). A setting can be \
+            inside a section with a broader name ("mouse speed" is in "Mouse"). If nothing there does it, answer \
+            "None of these".
+            """
         static let change = """
             The user dictated some text, then spoke a request to the assistant. Decide whether the request \
             asks to change words in that text ("change Wednesday to Friday", "can you make that Thursday", \
             "it should say Mariam"). A question, or a request to do something else ("pause the music", \
             "what's 15% of 240"), doesn't change the text.
+            """
+        static let inquire = """
+            The user asked a question out loud while using an app on their Mac. Decide whether they want to find \
+            or do something in that app: where a button, setting or command is, or how to do something the app \
+            could do ("where's the path bar?", "how do I export this as a PDF?", "where do I turn on dark mode?"). \
+            Questions about the world, facts, sums, coding, wording, or other apps are not about the app.
+            controlNames: if it is about the app, what that button, menu command or setting is usually called, as \
+            the app would write it: "get back the tab I closed" is "Reopen Closed Tab"; "make a zip" is "Compress".
             """
         static let lookup = """
             Decide whether answering the question needs facts that change and must be looked up now: prices, \
@@ -229,6 +292,15 @@ struct Change {
     var old: String
     @Guide(description: "What replaces them; empty if none")
     var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct SortedQuestion {
+    @Guide(description: "True if they want to find or do something in the app they're using")
+    var isAboutTheApp: Bool
+    @Guide(description: "Three to five short names the control could have, likeliest first; empty if it isn't about the app", .maximumCount(5))
+    var controlNames: [String]
 }
 
 @available(macOS 26.0, *)

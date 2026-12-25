@@ -72,6 +72,7 @@ struct CommandsPage: View {
     ]
 
     private static let assistant: [(phrase: String, detail: String, symbol: String)] = [
+        ("Yappy Dive", "Keeps listening and works your apps until you say stop.", "water.waves"),
         ("Yappy, <any question>", "Answers in the notch.", "sparkles"),
         ("Yappy, search …", "Searches the web.", "magnifyingglass"),
         ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),

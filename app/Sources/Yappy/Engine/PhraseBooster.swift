@@ -71,6 +71,9 @@ struct PhraseBooster: Sendable {
         pieces = vocabulary.map { Array($0.replacingOccurrences(of: "▁", with: " ").unicodeScalars) }
     }
 
+    /// Where to start in something that's known to be a request: as if the wake word had been said.
+    var request: State { State(wake: nil, phrases: phrases?.start, head: nil, command: afterWake?.start) }
+
     /// The state after emitting `token`, and the score change to add to its logit.
     func advance(_ state: State, token: Int) -> (State, Double) {
         var next = state, weight = 0.0

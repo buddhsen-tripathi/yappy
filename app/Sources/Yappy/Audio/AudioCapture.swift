@@ -207,6 +207,9 @@ final class AudioCapture {
         return samples.count < ring.capacity ? samples : nil
     }
 
+    /// What was captured since the last call, for a microphone that stays on.
+    func take() -> [Float] { isRunning ? ring.take() : [] }
+
     /// Where to cut the audio after `from` so a finished phrase can be decoded now: the middle of the
     /// last pause that is at least `minPause` long, lies `minPhrase` or more after `from`, and has ended
     /// at least `guardTail` before the end (the speaker may be mid-pause). Quiet is relative to the

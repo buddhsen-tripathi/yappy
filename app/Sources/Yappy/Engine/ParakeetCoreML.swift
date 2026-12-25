@@ -10,7 +10,6 @@ actor ParakeetCoreML {
     static let durations = [0, 1, 2, 3, 4]
     static let maxSymbolsPerFrame = 10
 
-
     private let preprocessor: MLModel
     private let encoder: MLModel
     private let decoder: MLModel
@@ -84,10 +83,9 @@ actor ParakeetCoreML {
         fileprivate(set) var samples = 0
     }
 
-
-
-    func begin() -> Progress {
-        Progress(boost: booster?.start)
+    /// `isRequest`: it's known to be a request without the wake word, so installed apps' names are listened for.
+    func begin(isRequest: Bool = false) -> Progress {
+        Progress(boost: isRequest ? booster?.request : booster?.start)
     }
 
     /// Decodes the utterance from where `progress` stopped up to `end` (cut in a pause, so no word

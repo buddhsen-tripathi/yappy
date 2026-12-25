@@ -52,6 +52,15 @@ Speech recognition runs on your Mac, with a model fine-tuned for English spoken 
 
 The full list is on the Commands page in the app. "Yappy, …" needs Apple Intelligence.
 
+### In development
+
+These are in the code, not in the released app.
+
+- **Point at it.** "Yappy, where's dark mode?" rings the button or menu in the app in front.
+- **Yappy Dive.** Say "Yappy Dive" and it keeps listening, and works your apps with a cursor of its own: "open Calculator", "put this on the left".
+  - It asks before it deletes, sends or quits. "Stop", Esc or a click stops it.
+  - It isn't reliable yet. Simple requests can fail, and it can say it's done when it isn't.
+
 ## Install
 
 Download it from **[heyyappy.com/download](https://heyyappy.com/download)**.
@@ -76,13 +85,15 @@ Yappy goes online for three things, and you can check each one in the code:
 - Answers, fixes and rewrites use Apple's on-device model (`LocalModel.swift`).
 - The microphone is on only while you hold the key or use hands-free.
 - Accessibility lets Yappy see where your cursor is and type there.
+- In development: "Yappy, where's …" and Yappy Dive read the names and places of the controls in the app in front, and short texts showing in it (`ScreenReader.swift`). They skip what's typed in fields, and terminals. It's all on your Mac, and off when sharing the window is off in Settings.
+- In development: Yappy Dive keeps the microphone on until you stop it, or for three minutes with nothing said.
 - Your vocabulary, history, optional recordings and corrections stay in `~/Library/Application Support/Yappy/`. Settings › Privacy clears them.
 
 [heyyappy.com/privacy](https://heyyappy.com/privacy) lists everything Yappy reads, keeps and sends.
 
 ## This repository
 
-- **`app/`**: the macOS app (Swift 6, SwiftUI + AppKit, no third-party dependencies).
+- **`app/`**: the macOS app (Swift 6, SwiftUI + AppKit; its one dependency is llama.cpp, for Yappy Dive).
 - **the lab** (`src/yappy/`, `train/`): data, benchmarks, training and CoreML export for the speech model.
 - **`search/`**: the Cloudflare Worker behind search.heyyappy.com.
 - **`site/`**: heyyappy.com.
@@ -98,6 +109,16 @@ app/run.sh --package          # the release .dmg (~5 MB; the app downloads the m
 app/run.sh --package --with-model   # an offline .dmg with the model inside
 swift test --package-path app
 ```
+
+Yappy Dive needs two more models, and stays off without them:
+
+```bash
+hf download google/gemma-4-E2B-it-qat-q4_0-gguf gemma-4-E2B_q4_0-it.gguf --local-dir data/models   # 3.3 GB
+mv data/models/gemma-4-E2B_q4_0-it.gguf data/models/gemma-4-e2b.gguf
+```
+
+The other is the decision model in `exports/decide`, which isn't published yet. [train/README.md](train/README.md)
+has the scripts that make it and the data they read.
 
 The app loads the first model bundle it finds: the one picked in Settings, `YAPPY_MODEL_PATH`, the
 copy inside the app, `~/Library/Application Support/Yappy/Models/`, then `exports/` in this repo, each
@@ -170,7 +191,7 @@ being imported straight from the checkout, and `src/yappy/` is what `import yapp
 | `src/yappy/commands.py`, `pauses.py` | the reference command router (pause-aware trailing commands, "Yappy …" wake word) |
 | `src/yappy/intent/` | the shared examples and scorer for understanding what was said, for the small model planned for 1.0 |
 | `src/yappy/trainset/` | pipeline stage 1, the training set: source builders (`sources`, `extras`), command clips, repunctuation, the mix and its licence / leak checks, and `curate` (staging, packing, R2) |
-| `train/` | stages 2 and 3: GPU setup, the NeMo fine-tune (`phase2.sh`), CoreML export and compression |
+| `train/` | stages 2 and 3: GPU setup, the NeMo fine-tune (`phase2.sh`), CoreML export and compression; and the decision model (`decide.py`, `export_decide.py`) |
 | `src/yappy/bench.py`, `evalsets/` | stage 4: `yappy-bench`, the accent bake-off and the `--public` benchmarks |
 | `results/` | benchmark and training reports (`yappy-0.1-beta-*` for the release; the rest are earlier lab runs) |
 | `search/` | the search.heyyappy.com Worker ([deploy](search/README.md)) |
@@ -188,6 +209,8 @@ train released models only on data that allows commercial use (CC0, CC BY, CC BY
 - **Code:** [MIT](LICENSE).
 - **Model weights:** CC BY-SA 4.0. `yappy-0.1-beta` is derived from NVIDIA Parakeet TDT 0.6B v3
   (© NVIDIA, CC BY 4.0).
+- **In the app:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Yappy Dive runs Google's Gemma 4 E2B
+  (Apache-2.0), and the decision model is a fine-tune of BAAI's bge-small-en-v1.5 (MIT) on synthetic data.
 - **Training data:**
   - NPTEL Indian English by AI4Bharat (CC BY 3.0), Svarah by AI4Bharat (CC BY 4.0)
   - Earnings-22 by Rev (CC BY-SA 4.0)

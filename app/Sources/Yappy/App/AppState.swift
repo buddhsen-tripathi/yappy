@@ -11,6 +11,8 @@ final class AppState {
         case acting(ActionBadge)
         /// A spoken question's answer in the notch; the words are in `answer`.
         case answering
+        /// Yappy Dive: listening and working until it's told to stop; what it's doing is in `dive`.
+        case diving
         case error(String)
 
         var isBusy: Bool { self == .listening || self == .transcribing }
@@ -68,6 +70,10 @@ final class AppState {
     var liveText = ""
     /// The answer being shown (or streamed) while `phase` is `.answering`.
     var answer = Answer()
+    /// The control on screen that the answer is about, while it's showing.
+    var pointer: ScreenPointer?
+    /// What Yappy Dive is doing, while `phase` is `.diving`.
+    var dive = Dive()
     /// Listening hands-free (toggle mode): the pill shows how to finish.
     var isHandsFree = false
     /// A shortcut recorder is listening for keys: push-to-talk stands down.
@@ -91,6 +97,7 @@ final class AppState {
             liveText = ""
         }
         if next != .listening { isHandsFree = false }
+        if next != .answering { pointer = nil }
         return true
     }
 
@@ -101,6 +108,7 @@ final class AppState {
         case (_, .error), (_, .idle): true
         case (.idle, .listening), (.acting, .listening), (.answering, .listening), (.error, .listening): true
         case (.listening, .transcribing): true
+        case (.idle, .diving), (.transcribing, .diving), (.acting, .diving), (.answering, .diving), (.error, .diving): true
         case (.transcribing, .acting), (.transcribing, .answering): true
         case (.acting, .acting): true  // a click on Undo confirms with a new badge
         case (.idle, .acting), (.error, .acting): true  // a timer going off
@@ -176,6 +184,7 @@ struct ActionBadge: Equatable, Sendable {
         case .search: (symbol, label) = ("magnifyingglass", "Search")
         case .ask: (symbol, label) = ("sparkles", "Ask")
         case .rewrite: (symbol, label) = ("wand.and.stars", "Rewrite")
+        case .dive: (symbol, label) = ("water.waves", "Yappy Dive")
         }
     }
 
@@ -184,6 +193,19 @@ struct ActionBadge: Equatable, Sendable {
         self.label = label
         self.canUndo = canUndo
     }
+}
+
+/// Yappy Dive at one moment.
+struct Dive: Equatable, Sendable {
+    enum Step: Sendable { case listening, hearing, working, asking }
+    var step = Step.listening
+    /// The words being said, or the request being worked on.
+    var heard = ""
+    /// What it's about to click, what it did, or why it didn't.
+    var note = ""
+    /// What it's asking before it goes on.
+    var question = ""
+    var isProblem = false
 }
 
 /// A question asked out loud ("Yappy, what's 15% of 240?") and the on-device model's answer.

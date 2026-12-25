@@ -10,8 +10,8 @@ The repository has two planes:
 - **Lab (`src/yappy/`, `train/`):** Python for data, benchmarks, training and export of the speech model
   `yappy-0.1-beta`. It never ships.
 
-The model is the only thing that crosses from the lab to the app: a CoreML bundle (`yappy-0.1-beta-coreml`)
-plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.md](MODEL_CARD.md).
+Only models cross from the lab to the app: the speech model, a CoreML bundle (`yappy-0.1-beta-coreml`) plus its
+`decoding.json` profile, and the small decision model (`exports/decide`). The model's release terms are in [MODEL_CARD.md](MODEL_CARD.md).
 
 ## 1. Resource and latency limits (non-negotiable)
 
@@ -20,6 +20,7 @@ plus its `decoding.json` profile. The model's release terms are in [MODEL_CARD.m
 | Idle RAM (menu-bar daemon) | < 350 MB | VAD + ASR weights only; LLM unloaded |
 | Active dictation peak RAM | < 700 MB | no swap, no GPU contention |
 | "Yappy ..." query peak RAM | < 1.8 GB | small LLM loaded on demand, evicted after 3–5 min idle |
+| Yappy Dive | one look ≈ 1 s | Gemma's 3.3 GB file is loaded only for Dive, and dropped 2 minutes after it ends |
 | Action command latency (p99) | < 50 ms | "press enter", "scratch that", "new line" |
 | Dictation commit latency (p99) | < 250 ms | hotkey release → text at the cursor |
 | Local Q&A time to first token (p99) | < 250 ms | "Yappy search this", "Yappy answer" |
@@ -81,14 +82,19 @@ boundary, against a threshold that adapts to the recording's loudness.
 
 **Assistant, fixes and rewrites:** Apple's on-device model through FoundationModels (macOS 26+, with
 Apple Intelligence on), with typed `@Generable` outputs. It never runs on plain dictation or
-fast-path commands. Nothing else is bundled; every feature that uses it has a path without it.
+fast-path commands. Every feature that uses it has a path without it.
+
+**What a request is about:** a 34 MB fine-tune of bge-small-en-v1.5 on the Neural Engine (`DecisionModel`). It reads the
+request and every control's name separately, so an app's controls are read while the user is still talking.
+
+**Yappy Dive:** Gemma 4 E2B, Google's 4-bit QAT build, through llama.cpp on the GPU (`Gemma`).
 
 Not built: context search over your files.
 
 ## 3. The app (`app/`, shipped)
 
-A SwiftPM executable for macOS 15+ in Swift 6 language mode, SwiftUI + AppKit, no third-party
-dependencies.
+A SwiftPM executable for macOS 15+ in Swift 6 language mode, SwiftUI + AppKit. The one dependency is
+llama.cpp's prebuilt framework, for Yappy Dive.
 
 ```
 hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ ParakeetCoreML (Neural Engine encoder,
@@ -102,9 +108,11 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
 
 - **`App/`**
   - `DictationController` runs press → listen → transcribe → act and moves `AppState` through its
-    phases (idle, listening, transcribing, acting, answering, error).
+    phases (idle, listening, transcribing, acting, answering, diving, error).
   - `PreferencesStore` and `StatsStore` are `@Observable` and persisted as JSON. Preference edits apply
     live; vocabulary changes reweight the booster without reloading the model.
+  - `DiveController` runs Yappy Dive (below).
+  - `DeveloperTools` are Terminal commands for testing, only in copies built with `YAPPY_TOOLS=1`.
   - `HistoryController` handles copy, replay, fix and delete on history rows.
 - **`Engine/`**
   - `ModelBundle` finds the bundle: Settings, `YAPPY_MODEL_PATH`, inside the app, Application Support,
@@ -135,6 +143,8 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
     the search opens in the browser.
 
     Everything that uses it has a path without it.
+  - `ScreenFinder`: "Yappy, where's dark mode?". `DecisionModel` ranks the controls of the app in front, and Apple's
+    model picks among the best when it isn't sure. `PointerRing` shows the one found.
 - **`System/`**
   - `HotkeyMonitor`: hold to talk, tap for hands-free.
   - `TextInjector`: pastes, then restores the clipboard after 750 ms. A spoken fix backspaces over
@@ -145,6 +155,9 @@ hotkey (NSEvent)    ─▶ AudioCapture (AVAudioEngine → 16 kHz ring) ─▶ P
   - `ClipStore`: the last 50 dictations (or all, by choice) as 16 kHz WAV, each with a note of the app, what was heard and what was typed. Optional.
   - `MacActionRunner`: runs a checked action with Launch Services, the media keys and
     Accessibility (for windows).
+  - `ScreenReader` lists the controls of the app in front through Accessibility, with their names and places.
+    It never reads what's typed in a field, and nothing in terminals.
+  - `ScreenHand` works those controls. It asks the control itself, and clicks only where that isn't possible.
   - `UpdateCheck`: once a day, `heyyappy.com/version.json`; a newer version shows as "Update available" and links to the download. Nothing installs itself.
   - `EditLearner`: reads the field once, 5 s after a paste. A 1–3 word fix that sounds like what was
     heard joins the vocabulary, and the pair is appended to `corrections.jsonl`.
@@ -164,7 +177,33 @@ Data on disk: `~/Library/Application Support/Yappy/`
 
 Every item can be viewed and cleared from Settings › Privacy.
 
+### Yappy Dive (in development)
+
+Every request goes round one loop in `DiveController`: look at the screen, ask for the next action, do it, look
+again, until the answer is "done".
+
+```
+UtteranceDetector ─▶ ParakeetCoreML ─▶ request ─┐
+                                                ▼
+ScreenReader ─▶ DiveView (the screen as text) ─▶ DiveMind (Gemma) ─▶ one action ─▶ ScreenHand, TextInjector,
+      ▲                                                                            MacActionRunner
+      └──────────────────────────── until "done" ──────────────────────────────────────────┘
+```
+
+- `DiveView` describes the screen area by area and row by row, with a number on everything that can be used. It
+  uses only where things are, so it works the same in every app.
+- `DiveMind` holds the instructions and the list of actions. Gemma writes the goal, what the screen shows of it, and
+  the action. A grammar allows only controls, apps and displays that are there.
+- `DiveExamples` are worked examples on made-up screens. Without them Gemma doesn't stop when it's done.
+- `DiveWords` are the few fixed words: stop, yes, no, what's risky and what's private. Risky controls are asked about
+  first, and nothing is typed into password or card fields.
+- `Keypad` turns a sum into the buttons of the calculator on screen.
+- `DiveOverlay` draws its cursor and the marks it leaves.
+
+On our 62 simulated tasks it gets 38 done, and says "done" on 11 that aren't. A look takes about a second on an M4.
+
 Not built yet:
+- downloading Dive's models in the app
 - streaming commits
 - the personal adapter
 
@@ -230,6 +269,6 @@ Metrics:
 
 - Never keep two models loaded at once. `yappy-bench` runs each model in its own
   subprocess, one at a time.
-- No model over ~1B parameters locally (`asr.BANNED`); no 4B+ LLMs.
+- No model over ~1B parameters locally (`asr.BANNED`), except Gemma for Yappy Dive, which runs alone; no 4B+ LLMs.
 - Don't load a model in the foreground while a background ML job is running.
-- No training here. The CoreML export (`train/export_coreml.sh`, ~6 GB while tracing) runs alone.
+- No speech model training here; the small decision model is the exception. The CoreML export (`train/export_coreml.sh`, ~6 GB while tracing) runs alone.

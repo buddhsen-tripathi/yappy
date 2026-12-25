@@ -86,14 +86,15 @@ final class NotchIslandController {
 
     private func update(for phase: AppState.Phase) {
         defer { lastPhase = phase }
-        let answering = phase == .answering
-        let starting = (phase == .listening && lastPhase != .listening) || (answering && lastPhase != .answering)
+        // An answer and Yappy Dive show at the top of any screen, notch or not.
+        let needsIsland = phase == .answering || phase == .diving
+        let starting = (phase == .listening || needsIsland) && lastPhase != phase
         guard starting || !panel.isVisible else { return }
         let screen: NSScreen
         if let active = Self.activeScreen(prefs: store.prefs), let notch = NotchMetrics.of(active) {
             screen = active
             layout.notch = notch
-        } else if answering, let current = Self.mouseScreen {
+        } else if needsIsland, let current = Self.mouseScreen {
             screen = current
             layout.notch = NotchMetrics.of(current) ?? Self.menuBarStub(current)
         } else {
@@ -131,8 +132,9 @@ enum IslandMode: Equatable {
     case transcribing(text: String)
     case badge(symbol: String, label: String, isError: Bool, canUndo: Bool)
     case answer(question: String, text: String, isDone: Bool, sources: [URL] = [])
+    case dive(Dive)
 
-    init(phase: AppState.Phase, handsFree: Bool, liveText: String, answer: Answer = Answer()) {
+    init(phase: AppState.Phase, handsFree: Bool, liveText: String, answer: Answer = Answer(), dive: Dive = Dive()) {
         switch phase {
         case .listening: self = .listening(handsFree: handsFree, text: liveText)
         case .transcribing: self = .transcribing(text: liveText)
@@ -142,6 +144,7 @@ enum IslandMode: Equatable {
             self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true, canUndo: false)
         case .answering:
             self = .answer(question: answer.question, text: answer.text, isDone: answer.isDone, sources: answer.sources)
+        case .diving: self = .dive(dive)
         case .idle: self = .rest
         }
     }
@@ -160,7 +163,7 @@ enum IslandMode: Equatable {
         case .rest: false
         case .listening(let handsFree, let text): handsFree || !text.isEmpty
         case .transcribing(let text): !text.isEmpty
-        case .badge, .answer: true
+        case .badge, .answer, .dive: true
         }
     }
 
@@ -171,7 +174,7 @@ enum IslandMode: Equatable {
         let wings = notch.width + 2 * IslandMetrics.wing + ears
         switch self {
         case .rest: return notch.width + ears
-        case .badge: return max(wings, IslandMetrics.badgeWidth)
+        case .badge, .dive: return max(wings, IslandMetrics.badgeWidth)
         case .listening(true, ""): return max(wings, IslandMetrics.badgeWidth)
         default: return hasDrop ? max(wings, IslandMetrics.dropWidth) : wings
         }
@@ -208,7 +211,7 @@ struct NotchIslandView: View {
 
     var body: some View {
         let mode = IslandMode(phase: state.phase, handsFree: state.isHandsFree, liveText: state.liveText,
-                              answer: state.answer)
+                              answer: state.answer, dive: state.dive)
         VStack(spacing: 0) {
             if let notch = layout.notch {
                 island(mode, notch: notch)
@@ -259,6 +262,12 @@ struct NotchIslandView: View {
         switch mode {
         case .listening:
             VocalBarsMeter(levels: state.levels).frame(width: 20, height: 20)
+        case .dive(let dive):
+            if dive.step == .working {
+                VocalBarsShimmer().frame(width: 20, height: 20)
+            } else {
+                VocalBarsMeter(levels: state.levels).frame(width: 20, height: 20)
+            }
         case .transcribing, .answer(_, _, false, _):
             VocalBarsShimmer().frame(width: 20, height: 20)
         case .badge, .rest, .answer:
@@ -275,6 +284,12 @@ struct NotchIslandView: View {
             } else {
                 Circle().fill(Theme.Palette.live).frame(width: 7, height: 7)
             }
+        case .dive:
+            // Stop: a click on it (or anywhere on the island) ends Dive.
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(.black).frame(width: 8, height: 8)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(.white))
+                .help("End Yappy Dive")
         default:
             Color.clear
         }
@@ -328,6 +343,8 @@ struct NotchIslandView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        case .dive(let dive):
+            DiveStatus(dive: dive)
         case .rest:
             EmptyView()
         }
@@ -358,9 +375,54 @@ struct NotchIslandView: View {
         case .rest: ""
         case .listening(let handsFree, let text): (handsFree ? "Listening hands-free. " : "Listening. ") + text
         case .transcribing: "Transcribing"
+        case .dive(let dive): "Yappy Dive. \(dive.question.isEmpty ? dive.heard : dive.question) \(dive.note)"
         case .badge(_, let label, _, let canUndo): canUndo ? "\(label). Click to undo." : label
         case .answer(let question, let text, _, let sources):
             "\(question). \(text)" + (sources.isEmpty ? "" : " Sources: " + sources.compactMap(SourceChips.site).joined(separator: ", "))
+        }
+    }
+}
+
+/// What Yappy Dive heard, and under it what it's doing about it.
+struct DiveStatus: View {
+    let dive: Dive
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(2)
+                .truncationMode(.head)
+                .contentTransition(.opacity)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(dive.isProblem && dive.step == .listening ? Theme.Palette.markLight : .white.opacity(0.62))
+                    .lineLimit(8)
+                    .contentTransition(.opacity)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .animation(Theme.Motion.fade, value: dive)
+    }
+
+    private var title: String {
+        switch dive.step {
+        case .listening: "Listening"
+        case .hearing: dive.heard.isEmpty ? "Listening" : dive.heard
+        case .working: dive.heard.capitalizingFirst
+        case .asking: dive.question
+        }
+    }
+
+    private var detail: String {
+        switch dive.step {
+        case .listening: dive.note.isEmpty ? "Say what to do. “Stop” ends it." : dive.note
+        case .hearing: ""
+        case .working: dive.note.isEmpty ? "Working" : dive.note
+        case .asking: "Say yes or no"
         }
     }
 }

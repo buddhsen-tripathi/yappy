@@ -2,7 +2,7 @@
 
 Thanks for helping. Yappy has two halves, and most changes touch only one:
 
-- **`app/`**: the macOS app (Swift 6, SwiftUI + AppKit, no third-party dependencies).
+- **`app/`**: the macOS app (Swift 6, SwiftUI + AppKit, and llama.cpp for Yappy Dive).
 - **the lab** (`src/yappy/`, `train/`, `tests/`): Python for data, benchmarks, training and export.
   Python never ships in the app.
 
@@ -31,7 +31,7 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
   `~/Library/Application Support/Yappy/`, and the user can see and clear it.
 - **Small footprint.** Dictation must stay under ~700 MB of memory and ~250 ms p99 from key release to
   text. Say what a change costs in memory or latency if it could cost either.
-- **No new dependencies** in the app. In the lab, add one only when it is used, and remove it when it
+- **No new dependencies** in the app: llama.cpp is the only one. In the lab, add one only when it is used, and remove it when it
   isn't.
 - **Data licences matter.** Anything that trains a released model must allow commercial use: CC0 1.0,
   CC BY, CC BY-SA 4.0 (which makes the weights CC BY-SA too) or Apache-2.0; never NC, and never data
@@ -41,8 +41,10 @@ Settings › Local Context. Without one, it starts and tells you the model is mi
   refuse it.
 - **One heavy job at a time** on a 16 GB Mac: `yappy-bench` loads one model per subprocess, and the
   CoreML export (~6 GB) runs alone. Training happens on a GPU box, never on the Mac.
+- **Models over rules.** Don't teach Yappy Dive an app or a phrase with a special case. Only stopping, yes
+  and no, key presses and what counts as risky are fixed words (`DiveWords`).
 - **Keep personal data out**: no home-directory paths, usernames, emails, tokens or recordings of real
-  people in commits, fixtures or logs.
+  people in commits, fixtures or logs. Snapshots of real apps' screens (`--dump-screen`) count too.
 
 ## Making a change
 

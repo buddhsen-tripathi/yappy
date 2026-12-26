@@ -12,6 +12,8 @@ enum ScreenReader {
     struct Reading: @unchecked Sendable {  // AXUIElement is an immutable, thread-safe CF reference
         var snapshot: ScreenSnapshot
         var elements: [AXUIElement]
+        var window: ScreenHand.Window?
+        var focus: ScreenHand.Focus?
     }
 
     static let windowTime: Duration = .milliseconds(1200)
@@ -27,10 +29,11 @@ enum ScreenReader {
         AXUIElementSetMessagingTimeout(root, 0.3)
         wake(root)
         let isBrowser = NSRunningApplication(processIdentifier: pid).map(opensLinks) ?? false, giveUp = ContinuousClock.now + pageTime
-        var walk = Walk(isBrowser: isBrowser), title: String?
+        var walk = Walk(isBrowser: isBrowser), title: String?, target: ScreenHand.Window?
         while true {
             let window = root.element(kAXFocusedWindowAttribute) ?? root.element(kAXMainWindowAttribute)
                 ?? root.elements(kAXWindowsAttribute).first
+            target = window.map(ScreenHand.Window.init)
             if let window {
                 title = window.string(kAXTitleAttribute)
                 walk.window(window, until: .now + windowTime)
@@ -48,7 +51,7 @@ enum ScreenReader {
         }
         return Reading(snapshot: ScreenSnapshot(app: app, bundleID: bundleID, window: title, items: walk.items, texts: walk.texts,
                                                 isPartial: walk.isPartial),
-                       elements: walk.elements)
+                       elements: walk.elements, window: target, focus: ScreenHand.focus(pid: pid))
     }
 
     /// The name of an app's front window.

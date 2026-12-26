@@ -45,7 +45,8 @@ final class DiveController {
     private var reading: (pid: pid_t, at: ContinuousClock.Instant, task: Task<ScreenReader.Reading?, Never>)?
     private var marked: [(id: UUID, element: ScreenElement, frame: CGRect)] = []
     private var lastHeard = ContinuousClock.now
-    private var pressedEscape: ContinuousClock.Instant?
+    private var session = UUID()
+    private var prompt: UUID?
 
     /// With nothing said for this long, Dive ends: a microphone shouldn't stay on by accident.
     static let idleLimit: Duration = .seconds(180)
@@ -85,7 +86,7 @@ final class DiveController {
             clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 // Yappy's own clicks carry its signature; anyone else's is the user stepping in.
                 guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != ScreenHand.signature else { return }
-                MainActor.assumeIsolated { self?.userSteppedIn() }
+                MainActor.assumeIsolated { self?.end() }
             }
         }
         if let engine { listening = Task { [weak self] in await self?.listen(engine) } }
@@ -118,6 +119,7 @@ final class DiveController {
 
     func end() {
         guard state.phase == .diving || canvas.isActive else { return }
+        session = UUID()
         listening?.cancel()
         work?.cancel()
         following?.cancel()
@@ -135,22 +137,12 @@ final class DiveController {
         Log.dive.info("dive ended")
     }
 
-    /// Esc: stops what it's doing, or ends Dive when it isn't doing anything.
-    func escape() {
-        if let pressedEscape, ContinuousClock.now - pressedEscape < .milliseconds(400) { return }  // its own "press escape"
-        isBusy ? stopWork("Stopped") : end()
-    }
+    func escape() { end() }
 
     /// How many requests back it remembers.
     static let memory = 4
 
     private var isBusy: Bool { work != nil }
-
-    private func userSteppedIn() {
-        if work != nil, answer == nil { stopWork("Over to you") }
-        clearMarks()
-        reading = nil
-    }
 
     private func stopWork(_ note: String) {
         queue = []
@@ -163,12 +155,15 @@ final class DiveController {
 
     private func listen(_ engine: ParakeetCoreML) async {
         var detector = UtteranceDetector(), lastPreview = ContinuousClock.now
+        var spokenDuring: UUID?
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
             guard capture.isRunning else { return end() }  // the microphone went away
             for event in detector.add(capture.take()) {
                 switch event {
                 case .started:
+                    spokenDuring = prompt
                     lastPreview = .now
                     if !isBusy { readAhead() }  // by the time they finish, the controls are known
                 case .ended(let audio):
@@ -176,7 +171,7 @@ final class DiveController {
                         if !isBusy { state.dive.step = .listening }
                         continue
                     }
-                    hear(said)
+                    hear(said, spokenDuring: spokenDuring)
                 }
             }
             if detector.isSpeaking {
@@ -200,18 +195,21 @@ final class DiveController {
     }
 
     /// One thing the user said.
-    func hear(_ said: String) {
+    func hear(_ said: String) { hear(said, spokenDuring: prompt) }
+
+    private func hear(_ said: String, spokenDuring: UUID?) {
         guard state.phase == .diving else { return }
         lastHeard = .now
-        let request = DiveWords.withoutWake(said), control = DiveWords.control(request)
-        if answer != nil {
-            // Anything but a yes is a no; a new request then gets its turn.
-            settle(control == .yes)
-            if control != nil { return }
+        let request = DiveWords.withoutWake(said)
+        switch DiveWords.response(request, prompt: prompt, spokenDuring: spokenDuring) {
+        case .end: return end()
+        case .approve: return settle(true)
+        case .decline: return settle(false)
+        case .ignore: return
+        case .request: break
         }
-        switch control {
-        case .stop: isBusy ? stopWork("Stopped") : end()
-        case .end: end()
+        switch DiveWords.control(request) {
+        case .stop, .end: end()
         case .forget: isBusy ? stopWork("OK") : rest("OK")
         case .clear where !canvas.marks.isEmpty: clearMarks(); rest("Cleared")
         case .yes, .no: rest(state.dive.note)  // nothing was asked
@@ -228,6 +226,7 @@ final class DiveController {
     }
 
     private func workThroughQueue() async {
+        let current = session
         while !queue.isEmpty, !Task.isCancelled {
             let request = queue.removeFirst()
             state.dive = Dive(step: .working, heard: request, note: "")
@@ -238,16 +237,17 @@ final class DiveController {
                 note = try await carryOut(request)
                 Log.dive.info("done in \(DictationController.milliseconds(from: started, to: .now)) ms")
             } catch let trouble as Trouble {
+                guard current == session else { return }
                 note = trouble.message
                 state.dive.isProblem = true
                 Log.dive.info("not done")
             } catch {
                 note = state.dive.note  // stopped: it already says why
             }
-            guard state.phase == .diving else { return }
+            guard current == session, state.phase == .diving else { return }
             (state.dive.step, state.dive.note) = (.listening, note)
         }
-        guard state.phase == .diving else { return }
+        guard current == session, state.phase == .diving else { return }
         state.dive.step = .listening
         canvas.isWorking = false
         work = nil
@@ -261,27 +261,34 @@ final class DiveController {
     private func carryOut(_ request: String) async throws -> String {
         clearMarks()
         // Keys, and the user's own commands, are exact words they chose.
-        if !Self.isBehind, let command = spokenCommand(request) {
-            if command == CommandAction(.pressKey, "escape") { pressedEscape = .now }
+        if !Self.isBehind, unfinished.isEmpty, let command = spokenCommand(request) {
+            defer { reading = nil }
+            let screen = try await look()
+            if command.kind == .pressKey, let key = TextInjector.Key(rawValue: command.arg) {
+                return try await strike(key, in: screen)
+            }
+            guard command.kind != .deleteLast else { throw Trouble(message: "Use Undo in the original field") }
+            let target = try await focus(in: screen, expected: screen.focus?.element)
+            let label = command.kind == .custom ? request : ActionBadge(command).label
+            guard await ask("Run “\(label)” in \(screen.destination)?") else { throw Trouble(message: "Cancelled") }
+            try await verify(target, in: screen)
             runCommand(command)
-            reading = nil
-            return ActionBadge(command).label
+            return label
         }
         guard let mind = try? await mind?.value else { throw Trouble(message: "Yappy Dive couldn't load its model") }
+        try Task.checkCancellation()
         let whole = unfinished.isEmpty ? request : "\(unfinished) \(request)"
         unfinished = ""
         var seen = try await look(), task = DiveMind.Errand(said: whole, earlier: earlier), note = "", last: [String]?
         var missing: DiveMind.Missing?, tried = Set<String>()
         let app = seen.snapshot.app
-        defer {
-            reading = nil
-            if !task.done.isEmpty { earlier = (earlier + [.init(app: app, said: whole, done: task.done)]).suffix(Self.memory) }
-        }
+        defer { if !Task.isCancelled { reading = nil } }
         while true {
             let started = ContinuousClock.now
             let answer: DiveMind.Answer
             do { answer = try await mind.next(task, on: seen.snapshot, in: world()) }
             catch Gemma.Failure.tooLong { throw Trouble(message: "There's too much on this screen for me") }
+            try Task.checkCancellation()
             Log.dive.info("look \(task.done.count + 1): answered after \(DictationController.milliseconds(from: started, to: .now)) ms")
             #if YAPPY_TOOLS
             Self.trace.append("   \(task.done.count + 1) \(answer.goal) | \(answer.seen) | \(answer.step)")
@@ -291,9 +298,13 @@ final class DiveController {
                 state.dive.note = answer.goal.capitalizingFirst
             }
             switch answer.step {
-            case .done: return note.isEmpty ? "Already done" : note
+            case .done:
+                guard !task.done.isEmpty else { throw Trouble(message: "I couldn't verify that") }
+                earlier = (earlier + [.init(app: app, said: whole, done: task.done)]).suffix(Self.memory)
+                return note
             case .nothing:
                 if let missing { throw Trouble(message: missing.message) }
+                guard task.done.isEmpty else { throw Trouble(message: "I couldn't verify that") }
                 return ""
             case .wait:
                 unfinished = whole
@@ -310,15 +321,18 @@ final class DiveController {
                 let isAgain = task.done.contains(text) && (last == seen.shows || act.isUndoneByRepeating(on: seen.snapshot) || ["type", "open", "website", "search"].contains { text.hasPrefix($0) })
                 guard !isAgain, task.done.count < Self.acts else { throw Trouble(message: "I tried, but I'm not sure that worked") }
                 last = seen.shows
+                try stillThere(seen)
                 note = try await perform(act, in: seen)
-                task.done.append(text)
                 try Task.checkCancellation()
                 // Pointing at something changes nothing to look at.
                 if case .show = act { return note }
                 let before = seen.snapshot
                 seen = try await settle(after: seen)
-                task.changed = DiveMind.change(after: text, from: before, to: seen.snapshot)
-                (missing, task.missing) = (nil, nil)
+                if act.requiresVisibleChange(on: before), last == seen.shows {
+                    throw Trouble(message: "Check the result. I couldn't verify that step")
+                }
+                task.record(act, text: text, before: before, after: seen.snapshot)
+                missing = nil
             }
         }
     }
@@ -334,10 +348,8 @@ final class DiveController {
         case .set(let index, let value): return try await set(index, to: value, in: screen)
         case .type(let words, let field, let thenReturn):
             if field == nil, Keypad.isShowing(in: screen.snapshot.items) { return try await enter(words, in: screen) }
-            let note = try await type(words, into: field, in: screen)
-            if thenReturn { _ = try await strike(.enter, typed: words, in: screen) }
-            return note
-        case .key(let key): return try await strike(key, typed: "", in: screen)
+            return try await type(words, into: field, thenReturn: thenReturn, in: screen)
+        case .key(let key): return try await strike(key.injectorKey, in: screen)
         case .scroll(let down): return try await scroll(down: down)
         case .open(let app): return try await open(app)
         case .quit(let app): return try await quit(app)
@@ -398,9 +410,9 @@ final class DiveController {
         let item = screen.snapshot.items[index], element = ScreenElement(ax: screen.elements[index]), pid = screen.pid
         let point = try await go(to: index, in: screen), clickable = item.isMenu || Self.isBehind ? nil : point
         if DiveWords.isRisky(item) {
-            guard await ask(Self.question(item)) else { throw Trouble(message: "OK, I left it") }
+            guard await ask("In \(screen.destination) · \(Self.question(item))") else { throw Trouble(message: "OK, I left it") }
         }
-        try stillThere(screen)
+        try await verifyWindow(screen)
         // Pressing a field, a slider or a pop-up menu is only getting to it: what goes in it is another action.
         if item.kind == .field {
             guard await offMain({ ScreenHand.focus(element, at: clickable, pid: pid) }) else { throw Trouble(message: "I couldn't click into “\(item.name)”") }
@@ -415,7 +427,7 @@ final class DiveController {
     private func set(_ index: Int, to value: String, in screen: Screen) async throws -> String {
         let item = screen.snapshot.items[index], element = ScreenElement(ax: screen.elements[index])
         try await go(to: index, in: screen)
-        try stillThere(screen)
+        try await verifyWindow(screen)
         if item.kind == .slider {
             guard let number = Double(value.filter { $0.isNumber || $0 == "." }),
                   await offMain({ ScreenHand.slide(element, to: number, isPercent: value.contains("%")) })
@@ -424,7 +436,8 @@ final class DiveController {
         }
         guard let choices = await offMain({ ScreenHand.openChoices(of: element) }) else { throw Trouble(message: "“\(item.name)” didn't open") }
         let wanted = MacAction.normalized(value), names = choices.names.map(MacAction.normalized)
-        let picked = names.firstIndex(of: wanted) ?? names.firstIndex { !wanted.isEmpty && $0.contains(wanted) }
+        let picked = names.firstIndex(of: wanted)
+        try stillThere(screen)
         await offMain { ScreenHand.pick(picked, from: choices) }
         guard let picked else { throw Trouble(message: "“\(item.name)” doesn't have \(value)") }
         return "Chose \(choices.names[picked])"
@@ -444,6 +457,7 @@ final class DiveController {
     }
 
     private func arrange(_ place: DiveMind.Place, in screen: Screen) async throws -> String {
+        try await verifyWindow(screen)
         let pid = screen.pid, app = screen.snapshot.app
         func done(_ worked: Bool, _ note: String) throws -> String {
             guard worked else { throw Trouble(message: "\(app) has no window to move") }
@@ -535,71 +549,109 @@ final class DiveController {
 
     // MARK: Typing
 
-    /// Writes in a field, or where the cursor already is. One line is replaced; a page of writing is added to.
-    private func type(_ words: String, into field: Int?, in screen: Screen) async throws -> String {
-        guard let field else {
-            try await Task.sleep(for: .milliseconds(250))  // the button before it may still be opening the field
-            return try await typeIntoFocus(words)
-        }
-        let item = screen.snapshot.items[field], element = ScreenElement(ax: screen.elements[field]), pid = screen.pid
-        guard !DiveWords.isPrivate(item.name) else { throw Trouble(message: "I don't type passwords or card details") }
-        let point = try await go(to: field, in: screen)
+    private func verifyWindow(_ screen: Screen) async throws {
         try stillThere(screen)
-        guard await offMain({ ScreenHand.focus(element, at: point, pid: pid) }) else { throw Trouble(message: "I couldn't click into “\(item.name)”") }
-        return try await typeIntoFocus(words, replacing: await offMain { ScreenHand.isOneLine(element) })
-    }
-
-    /// Empties a field. A page of writing is asked about first.
-    private func clear(_ field: Int, in screen: Screen) async throws -> String {
-        let item = screen.snapshot.items[field], element = ScreenElement(ax: screen.elements[field]), pid = screen.pid
-        guard !DiveWords.isPrivate(item.name) else { throw Trouble(message: "I don't touch passwords or card details") }
-        let point = try await go(to: field, in: screen)
-        if await !offMain({ ScreenHand.isOneLine(element) }) {
-            guard await ask("Clear all of “\(item.name)”?") else { throw Trouble(message: "OK, I left it") }
-        }
-        try stillThere(screen)
-        guard await offMain({ ScreenHand.focus(element, at: point, pid: pid) }) else { throw Trouble(message: "I couldn't click into “\(item.name)”") }
-        // The click can land somewhere else; ⌘A and delete there would empty that.
-        guard case .ready = await offMain({ ScreenHand.textFocus(pid: pid) }) else { throw Trouble(message: "I couldn't click into “\(item.name)”") }
-        try stillThere(screen)
-        injector.press(KeyCombo(keyCode: 0, modifiers: CGEventFlags.maskCommand.rawValue, display: "⌘A"))
-        injector.press(KeyCombo(keyCode: 51, modifiers: 0, display: "⌫"))
-        reading = nil
-        return "Cleared \(item.name)"
-    }
-
-    /// Return in a small box of several lines sends what's in it, so that's asked about first.
-    private func strike(_ key: DiveMind.Key, typed: String, in screen: Screen) async throws -> String {
-        try stillThere(screen)
+        if Self.isBehind { return }
         let pid = screen.pid
-        if key == .enter, await offMain({ ScreenHand.sendsWithReturn(pid: pid) }) {
-            guard await ask(typed.isEmpty ? "Press Return?" : "Send “\(Self.short(typed))”?") else { throw Trouble(message: "OK, I didn't send it") }
-            try stillThere(screen)
+        guard let window = screen.window, await offMain({ ScreenHand.window(pid: pid) }) == window else {
+            throw Trouble(message: "I couldn't verify the window")
         }
-        if key == .escape { pressedEscape = .now }
-        runCommand(CommandAction(.pressKey, key.rawValue))
-        return "Pressed \(key.rawValue.capitalizingFirst)"
+        try stillThere(screen)
+    }
+
+    private func focus(in screen: Screen, expected: ScreenElement?) async throws -> ScreenHand.Focus {
+        let pid = screen.pid
+        try await verifyWindow(screen)
+        guard let expected, let target = await offMain({ ScreenHand.focus(pid: pid) }), target.element == expected else {
+            throw Trouble(message: "I couldn't verify the focused control")
+        }
+        try stillThere(screen)
+        return target
+    }
+
+    private func verify(_ target: ScreenHand.Focus, in screen: Screen) async throws {
+        guard try await focus(in: screen, expected: target.element) == target else {
+            throw Trouble(message: "The focused control changed")
+        }
+    }
+
+    private func field(_ index: Int?, in screen: Screen) async throws -> ScreenHand.Focus {
+        let expected: ScreenElement?
+        if let index {
+            let item = screen.snapshot.items[index], element = ScreenElement(ax: screen.elements[index]), pid = screen.pid
+            guard !DiveWords.isPrivate(item.name) else { throw Trouble(message: "I don't edit private fields") }
+            let point = try await go(to: index, in: screen)
+            try await verifyWindow(screen)
+            guard await offMain({ ScreenHand.focus(element, at: point, pid: pid) }) else {
+                throw Trouble(message: "I couldn't focus “\(item.name)”")
+            }
+            expected = element
+        } else {
+            expected = screen.focus?.element
+        }
+        let target = try await focus(in: screen, expected: expected)
+        guard target.isText else { throw Trouble(message: "Choose a text field first") }
+        return target
+    }
+
+    private func type(_ words: String, into index: Int?, thenReturn: Bool, in screen: Screen) async throws -> String {
+        let target = try await field(index, in: screen)
+        let replace = index != nil ? await offMain { ScreenHand.isOneLine(target.element) } : false
+        let name = index.map { screen.snapshot.items[$0].name } ?? target.name
+        let question = replace ? "Replace \(name) with “\(words)”?" : "Type “\(words)” in \(name)?"
+        guard await ask("\(screen.destination) · \(question)") else { throw Trouble(message: "Cancelled") }
+        try await verify(target, in: screen)
+        reading = nil
+        if replace {
+            guard await offMain({ ScreenHand.replace(target.element, with: words) }) else {
+                throw Trouble(message: "I couldn't replace the field")
+            }
+        } else {
+            injector.insert(words)
+        }
+        // Event posting has no acknowledgement. Never continue a plan after an unverified write.
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(75))
+            try await verify(target, in: screen)
+            if await offMain({ ScreenHand.contains(words, in: target.element, whole: replace || thenReturn) }) {
+                if thenReturn { return try await strike(.enter, in: screen, after: (target, words)) }
+                return "Typed “\(Self.short(words))”"
+            }
+        }
+        throw Trouble(message: "Check the field. I couldn't verify the text")
+    }
+
+    private func clear(_ index: Int, in screen: Screen) async throws -> String {
+        let target = try await field(index, in: screen)
+        let name = screen.snapshot.items[index].name
+        guard await ask("Clear all of “\(name)” in \(screen.destination)?") else { throw Trouble(message: "Cancelled") }
+        try await verify(target, in: screen)
+        reading = nil
+        guard await offMain({ ScreenHand.replace(target.element, with: "") && ScreenHand.contains("", in: target.element, whole: true) })
+        else { throw Trouble(message: "I couldn't verify the field was cleared") }
+        return "Cleared \(name)"
+    }
+
+    /// Both direct speech and the planner come through here. Return can submit even in a tall field.
+    private func strike(_ key: TextInjector.Key, in screen: Screen, after write: (ScreenHand.Focus, String)? = nil) async throws -> String {
+        let target = try await focus(in: screen, expected: write?.0.element ?? screen.focus?.element)
+        if let write, write.0 != target { throw Trouble(message: "The field changed") }
+        let label = key == .enter ? "Return" : key.rawValue.capitalizingFirst
+        let effect = key == .enter ? " (may send)" : ""
+        let contents = write.map { " “\($0.1)”" } ?? ""
+        guard await ask("Press \(label)\(effect) in \(target.name) · \(screen.destination)?\(contents)") else {
+            throw Trouble(message: "Cancelled")
+        }
+        if let write, await !offMain({ ScreenHand.contains(write.1, in: target.element, whole: true) }) {
+            throw Trouble(message: "The text changed. I didn't press Return")
+        }
+        try await verify(target, in: screen)
+        injector.press(key)
+        reading = nil
+        return "Pressed \(label)"
     }
 
     private static func short(_ text: String) -> String { text.count > 40 ? text.prefix(38) + "…" : text }
-
-    /// Types where the cursor is, if that's a text field and not a password.
-    private func typeIntoFocus(_ text: String, replacing: Bool = false) async throws -> String {
-        guard let app = Self.frontmost, !FocusContext.terminals.contains(app.bundleIdentifier ?? "")
-        else { throw Trouble(message: "I don't type in terminals") }
-        let pid = app.processIdentifier
-        switch await offMain({ ScreenHand.textFocus(pid: pid) }) {
-        case .secret: throw Trouble(message: "I don't type passwords or card details")
-        case .none: throw Trouble(message: "Click where you want the words first")
-        case .ready: break
-        }
-        try Task.checkCancellation()
-        guard Self.frontmost?.processIdentifier == pid else { throw Trouble(message: "The app in front changed") }
-        if replacing { injector.press(KeyCombo(keyCode: 0, modifiers: CGEventFlags.maskCommand.rawValue, display: "⌘A")) }
-        injector.insert(text)
-        reading = nil
-        return "Typed “\(Self.short(text))”"
-    }
 
     // MARK: The Mac
 
@@ -642,12 +694,14 @@ final class DiveController {
     private func website(_ address: String, _ named: AppEntry?) async throws -> String {
         guard address.contains("."), let url = URL(string: "https://" + address.replacingOccurrences(of: "https://", with: "")), url.host() != nil
         else { throw Trouble(message: "I don't know that website's address") }
+        guard await ask("Open \(url.absoluteString)?") else { throw Trouble(message: "Cancelled") }
         await browse(to: url, in: named)
         return "Opened \(address)"
     }
 
     private func search(_ words: String, _ named: AppEntry?) async throws -> String {
         guard let url = DictationController.searchURL(words) else { throw Trouble(message: "I couldn't search for that") }
+        guard await ask("Search the web for “\(words)”?") else { throw Trouble(message: "Cancelled") }
         await browse(to: url, in: named)
         return "Searching the web"
     }
@@ -688,6 +742,9 @@ final class DiveController {
     /// Asks in the notch and waits for a spoken yes or no. No answer is a no.
     private func ask(_ question: String) async -> Bool {
         guard !Task.isCancelled, state.phase == .diving else { return false }
+        // Long approvals would hide part of the destination or payload in the notch.
+        guard question.count <= 180, !question.contains(where: \.isNewline) else { return false }
+        prompt = UUID()
         (state.dive.step, state.dive.question) = (.asking, question)
         let isYes = await withCheckedContinuation { continuation in
             answer = continuation
@@ -696,11 +753,12 @@ final class DiveController {
                 if !Task.isCancelled { self?.settle(false) }
             }
         }
-        if state.phase == .diving { (state.dive.step, state.dive.question) = (.working, "") }
+        if !Task.isCancelled, state.phase == .diving { (state.dive.step, state.dive.question) = (.working, "") }
         return isYes && !Task.isCancelled
     }
 
     private func settle(_ isYes: Bool) {
+        prompt = nil
         answerDeadline?.cancel()
         let waiting = answer
         answer = nil
@@ -713,6 +771,9 @@ final class DiveController {
         let pid: pid_t
         let snapshot: ScreenSnapshot
         let elements: [AXUIElement]
+        var window: ScreenHand.Window?
+        var focus: ScreenHand.Focus?
+        var destination: String { [snapshot.app, snapshot.window].compactMap { $0 }.joined(separator: " · ") }
         /// Why nothing could be seen, when nothing could.
         var trouble: String?
 
@@ -750,7 +811,7 @@ final class DiveController {
         readAhead()
         guard let found = await reading?.task.value else { return blind("I can't see into \(name)") }
         try Task.checkCancellation()
-        return Screen(pid: app.processIdentifier, snapshot: found.snapshot, elements: found.elements)
+        return Screen(pid: app.processIdentifier, snapshot: found.snapshot, elements: found.elements, window: found.window, focus: found.focus)
     }
 
     /// Reads the app again once it has caught up with what was done: a page loads, a window opens. That's when

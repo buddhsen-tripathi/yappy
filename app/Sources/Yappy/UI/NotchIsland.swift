@@ -413,7 +413,7 @@ struct DiveStatus: View {
         case .listening: "Listening"
         case .hearing: dive.heard.isEmpty ? "Listening" : dive.heard
         case .working: dive.heard.capitalizingFirst
-        case .asking: dive.question
+        case .asking: "Say yes or no"
         }
     }
 
@@ -422,7 +422,7 @@ struct DiveStatus: View {
         case .listening: dive.note.isEmpty ? "Say what to do. “Stop” ends it." : dive.note
         case .hearing: ""
         case .working: dive.note.isEmpty ? "Working" : dive.note
-        case .asking: "Say yes or no"
+        case .asking: dive.question
         }
     }
 }

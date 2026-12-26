@@ -49,6 +49,29 @@ struct ModelDownloadTests {
         #expect(try Data(contentsOf: out.appending(path: "w.bin")) == data)
     }
 
+    @Test func diveNeedsTheCompleteModel() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let release = Gemma.release
+        let folder = root.appending(path: release.name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: release.files[0].path)
+        try Data([0]).write(to: url)
+        #expect(Gemma.installed(in: root) == nil)
+        let file = try FileHandle(forWritingTo: url)
+        try file.truncate(atOffset: UInt64(release.bytes))
+        try file.close()
+        #expect(Gemma.installed(in: root) == url)
+    }
+
+    /// Opt in with an empty or resumable test folder. Fetches and verifies the full 3.35 GB file.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["YAPPY_CHECK_DIVE_DOWNLOAD"] != nil))
+    func publishedDiveMatchesThePins() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["YAPPY_CHECK_DIVE_DOWNLOAD"])
+        let folder = URL(filePath: path)
+        _ = try await ModelDownload.run(Gemma.release, into: folder)
+        #expect(Gemma.installed(in: folder) != nil)
+    }
+
     /// The published release, end to end: every pinned file fetched and checked. Off by default (446 MB):
     /// YAPPY_CHECK_MODEL=1 swift test --filter publishedRelease   (YAPPY_CHECK_MODEL=<base URL> for a mirror)
     @Test(.enabled(if: ProcessInfo.processInfo.environment["YAPPY_CHECK_MODEL"] != nil))

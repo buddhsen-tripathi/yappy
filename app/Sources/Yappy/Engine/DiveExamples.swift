@@ -18,6 +18,12 @@ enum DiveExamples {
                 "bread added, and milk ticked", "Bread is there. Milk is still off.", "click \"Milk\"", changed: "there is now \"Bread\", \"New\", \"Title\" went away"),
         example(reminders(milk: "on", third: "Bread"), "put bread on here and tick off the milk",
                 done: ["click \"New Reminder\"", "type \"Bread\" into \"Title\" then return", "click \"Milk\""], "bread added, and milk ticked", "Bread is there and Milk is on.", "done", changed: "\"Milk\" is on, not off"),
+        // Filling fields leaves the form open for review.
+        example(form, "draft an event called Picnic at Riverside", "An event draft with name and venue", "The form has two fields.", #"type "Picnic" into "Name""#),
+        example(form, "draft an event called Picnic at Riverside", done: [#"type "Picnic" into "Name""#],
+                "An event draft with name and venue", "Name is filled. Venue remains.", #"type "Riverside" into "Venue""#),
+        example(form, "draft an event called Picnic at Riverside", done: [#"type "Picnic" into "Name""#, #"type "Riverside" into "Venue""#],
+                "An event draft with name and venue", "Both fields are filled. Leave the draft open.", "done"),
         // A whole sum at once.
         example(till("0"), "what do three coffees at four fifty come to", "3 times 4.50 worked out", "A keypad, showing 0.", "type \"3*4.50=\""),
         example(till("13.5"), "what do three coffees at four fifty come to", done: ["type \"3*4.50=\""], "3 times 4.50 worked out", "It says 13.5.", "done", changed: "it says \"13.5\""),
@@ -63,6 +69,12 @@ enum DiveExamples {
     }
 
     // MARK: The screens
+
+    private static let form = """
+        App in front: Events
+        Window: New Event
+        Window: text field "Name" | text field "Venue" | button "Publish"
+        """
 
     private static func reminders(milk: String = "off", third: String? = nil, new: Bool = false) -> String {
         """

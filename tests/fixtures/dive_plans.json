@@ -1,0 +1,30 @@
+{
+  "repo": {
+    "said": "search for findmore",
+    "plans": [
+      ["type \"findmore\" into \"Find a repository…\""],
+      ["type \"findmore\" into \"Find a repository…\" then return"]
+    ]
+  },
+  "compose": {
+    "said": "new email to dana@acme.com with the subject lunch",
+    "plans": [
+      ["click \"New Message\"", "type \"dana@acme.com\" into \"To:\"", "type \"lunch\" into \"Subject:\""],
+      ["click \"New Message\"", "type \"lunch\" into \"Subject:\"", "type \"dana@acme.com\" into \"To:\""]
+    ]
+  },
+  "msg": {
+    "said": "tell Ravi I am running late",
+    "plans": [
+      ["click \"Ravi Kumar\"", "type \"I am running late\" into \"Message Ravi Kumar\" then return"],
+      ["click \"Ravi Kumar\"", "type \"I am running late\" into \"Message Ravi Kumar\"", "click \"Send now\""]
+    ]
+  },
+  "msg3": {
+    "said": "post good morning everyone in random",
+    "plans": [
+      ["click \"random\"", "type \"good morning everyone\" into \"Message random\" then return"],
+      ["click \"random\"", "type \"good morning everyone\" into \"Message random\"", "click \"Send now\""]
+    ]
+  }
+}

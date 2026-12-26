@@ -45,7 +45,7 @@ struct CommandsPage: View {
 
             BuiltInSection(title: "Built in", items: Self.builtIns)
             BuiltInSection(title: "Say “Yappy” first", items: Self.assistant,
-                           note: "Answers, rewrites and actions need Apple Intelligence.")
+                           note: "Answers, rewrites and some actions need Apple Intelligence. Dive runs without it.")
         }
         .sheet(item: $editing) { item in
             CommandEditor(command: item.command, isNew: item.isNew) { saved in
@@ -72,7 +72,7 @@ struct CommandsPage: View {
     ]
 
     private static let assistant: [(phrase: String, detail: String, symbol: String)] = [
-        ("Yappy Dive", "Keeps listening and works your apps until you say stop.", "water.waves"),
+        ("Yappy Dive", "Enable in Settings › Privacy. Say “stop” or press Esc to finish.", "water.waves"),
         ("Yappy, <any question>", "Answers in the notch.", "sparkles"),
         ("Yappy, search …", "Searches the web.", "magnifyingglass"),
         ("Yappy, make it …", "Rewrites the selection.", "wand.and.stars"),

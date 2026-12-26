@@ -3,7 +3,9 @@ import ApplicationServices
 import AudioToolbox
 
 /// A control in another app. Accessibility elements are immutable references, safe to use on any thread.
-struct ScreenElement: @unchecked Sendable {
+struct ScreenElement: Equatable, @unchecked Sendable {
+    static func == (lhs: Self, rhs: Self) -> Bool { CFEqual(lhs.ax, rhs.ax) }
+
     let ax: AXUIElement
 }
 
@@ -21,19 +23,20 @@ enum ScreenHand {
         if kind == .row, AXUIElementSetAttributeValue(ax, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success { return true }
         if actions(ax).contains(kAXPressAction) {
             let result = AXUIElementPerformAction(ax, kAXPressAction as CFString)
-            // A press that opens a menu or a dialog answers late or not at all, but it did happen.
-            if result == .success || result == .cannotComplete { return true }
+            // A timeout may mean a dialog opened. Never click again or report success on a timeout.
+            if result == .cannotComplete { return false }
+            if result == .success { return true }
         }
         guard kind != .menuItem, let point else { return false }
-        return click(at: point, pid: pid)
+        return click(element, at: point, pid: pid)
     }
 
     /// A real click, for controls that don't take a press. Only where the app's own control is on top;
     /// the pointer goes back to where the user had it.
-    static func click(at point: CGPoint, pid: pid_t) -> Bool {
+    private static func click(_ element: ScreenElement, at point: CGPoint, pid: pid_t) -> Bool {
         var hit: AXUIElement?, owner: pid_t = 0
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
-              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid else { return false }
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid, CFEqual(hit, element.ax) else { return false }
         let before = CGEvent(source: nil)?.location
         for type in [CGEventType.leftMouseDown, .leftMouseUp] {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return false }
@@ -97,20 +100,59 @@ enum ScreenHand {
 
     // MARK: Typing
 
-    enum TextFocus: Equatable, Sendable { case ready, secret, none }
+    struct Window: Equatable, Sendable {
+        let element: ScreenElement
+        let title: String?
 
-    /// Whether typing now lands in a text field of the app, and not in a password field.
-    static func textFocus(pid: pid_t) -> TextFocus {
+        init(_ ax: AXUIElement) {
+            element = ScreenElement(ax: ax)
+            title = value(ax, kAXTitleAttribute) as? String
+        }
+    }
+
+    static func window(pid: pid_t) -> Window? {
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.5)
-        guard let focused = child(app, kAXFocusedUIElementAttribute) else { return .none }
-        if (value(focused, kAXSubroleAttribute) as? String) == kAXSecureTextFieldSubrole { return .secret }
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        return child(app, kAXFocusedWindowAttribute).map(Window.init)
+    }
+
+    /// Keep the actual AX identity across a spoken confirmation. Two fields can have identical labels.
+    struct Focus: Equatable, Sendable {
+        let element: ScreenElement
+        let name: String
+        let isText: Bool
+    }
+
+    static func focus(pid: pid_t) -> Focus? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        guard let focused = child(app, kAXFocusedUIElementAttribute),
+              (value(focused, kAXSubroleAttribute) as? String) != kAXSecureTextFieldSubrole else { return nil }
         let name = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
             .compactMap { value(focused, $0) as? String }.joined(separator: " ")
-        if DiveWords.isPrivate(name) { return .secret }
+        guard !DiveWords.isPrivate(name) else { return nil }
         let role = value(focused, kAXRoleAttribute) as? String ?? ""
-        if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) { return .ready }
-        return value(focused, kAXSelectedTextRangeAttribute) != nil ? .ready : .none
+        let isText = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role)
+            || value(focused, kAXSelectedTextRangeAttribute) != nil
+        return Focus(element: ScreenElement(ax: focused), name: name, isText: isText)
+    }
+
+    /// Replace only the named field. Never send a global Select All or Delete to an unverified target.
+    static func replace(_ element: ScreenElement, with text: String) -> Bool {
+        AXUIElementSetAttributeValue(element.ax, kAXValueAttribute as CFString, text as CFString) == .success
+    }
+
+    /// Read only the expected span. For submission, require the entire field to match.
+    static func contains(_ text: String, in element: ScreenElement, whole: Bool) -> Bool {
+        let length = text.utf16.count
+        if !whole { return element.ax.textBeforeCaret(length: length) == text }
+        guard let count = value(element.ax, kAXNumberOfCharactersAttribute) as? Int, count == length else { return false }
+        if count == 0 { return true }
+        var range = CFRange(location: 0, length: length)
+        guard let query = AXValueCreate(.cfRange, &range) else { return false }
+        var result: CFTypeRef?
+        return AXUIElementCopyParameterizedAttributeValue(element.ax, kAXStringForRangeParameterizedAttribute as CFString, query, &result) == .success
+            && result as? String == text
     }
 
     /// Puts the cursor in a field, by asking or else by clicking it.
@@ -121,18 +163,11 @@ enum ScreenHand {
         usleep(80_000)
         if (value(ax, kAXFocusedAttribute) as? Bool) == true { return true }
         guard let point else { return false }
-        return click(at: point, pid: pid)
+        return click(element, at: point, pid: pid)
     }
 
     /// One line: what's in it is replaced. A page of writing is added to.
     static func isOneLine(_ element: ScreenElement) -> Bool { (value(element.ax, kAXRoleAttribute) as? String) != kAXTextAreaRole }
-
-    /// Whether Return would send what's written: a box of several lines that isn't as tall as a page, as in a chat.
-    static func sendsWithReturn(pid: pid_t) -> Bool {
-        guard let focused = child(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
-              (value(focused, kAXRoleAttribute) as? String) == kAXTextAreaRole else { return false }
-        return (ScreenReader.frame(of: focused)?.height ?? 0) < 160
-    }
 
     #if YAPPY_TOOLS
     nonisolated(unsafe) private static var filled: AXUIElement?

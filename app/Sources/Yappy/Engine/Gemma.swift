@@ -69,12 +69,27 @@ actor Gemma {
 
     static let fileName = "gemma-4-e2b.gguf"
 
+    /// Google's official GGUF, pinned to one immutable revision. Download only on request.
+    static let release = ModelRelease(
+        name: "gemma-4-e2b-q4_0",
+        baseURL: URL(string: "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/")!,
+        files: [.init(path: "gemma-4-E2B_q4_0-it.gguf", bytes: 3_349_516_256,
+                      sha256: "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634")]
+    )
+
+    static func installed(in folder: URL) -> URL? {
+        let file = release.files[0]
+        let url = folder.appending(path: release.name).appending(path: file.path)
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == file.bytes else { return nil }
+        return url
+    }
+
     /// `YAPPY_GEMMA_PATH`, the path `run.sh` put in Info.plist, or where the app keeps its models.
     static var file: URL? {
         let paths = [ProcessInfo.processInfo.environment["YAPPY_GEMMA_PATH"], Bundle.main.object(forInfoDictionaryKey: "YappyGemmaPath") as? String]
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let places = paths.compactMap { $0 }.map { URL(filePath: $0) } + [support?.appending(path: "Yappy/Models/\(fileName)")].compactMap { $0 }
-        return places.first { FileManager.default.fileExists(atPath: $0.path) }
+        return places.first { FileManager.default.fileExists(atPath: $0.path) } ?? installed(in: ModelDownload.modelsFolder)
     }
 
     // MARK: Asking

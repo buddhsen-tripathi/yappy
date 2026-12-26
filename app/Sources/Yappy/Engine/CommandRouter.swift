@@ -51,7 +51,10 @@ struct CommandRouter: Sendable {
 
     private let custom: [Custom]
 
-    init(customCommands: [CustomCommand] = []) {
+    private let diveEnabled: Bool
+
+    init(customCommands: [CustomCommand] = [], diveEnabled: Bool = false) {
+        self.diveEnabled = diveEnabled
         custom = customCommands
             .filter { $0.isEnabled && $0.action.isComplete && !$0.words.isEmpty }
             .map { Custom(words: $0.words, id: $0.id) }
@@ -142,7 +145,7 @@ struct CommandRouter: Sendable {
         if let id = customHit(words, wholeOnly: true)?.id {
             return ParsedUtterance(text: "", actions: [CommandAction(.custom, id.uuidString)])
         }
-        if let first = Self.dive(rest) { return ParsedUtterance(text: "", actions: [CommandAction(.dive, first)]) }
+        if strong, diveEnabled, let first = Self.dive(rest) { return ParsedUtterance(text: "", actions: [CommandAction(.dive, first)]) }
         if let (kind, n) = Self.matchVerb(words) {
             switch kind {
             case .pressKey:
@@ -166,7 +169,7 @@ struct CommandRouter: Sendable {
         guard let first = rest.first, DiveWords.names.contains(first.w) else { return nil }
         let after = Array(rest.dropFirst())
         if after.isEmpty || ["in", "mode", "please", "now"].contains(after[0].w) && after.count == 1 { return "" }
-        guard first.w == "dive" || first.raw.last.map({ ",.!:;".contains($0) }) == true else { return nil }
+        guard first.w == "dive", first.raw.last.map({ ",.!:;".contains($0) }) == true else { return nil }
         return stripEdges(join(after))
     }
 

@@ -70,12 +70,87 @@ struct DiveMindTests {
 
     // MARK: Actions
 
+    @Test func refusesBorrowedOrPartialText() {
+        let view = DiveView(screen)
+        let said = "new email to dana@acme.com with the subject lunch"
+        #expect(form.read(#"type "I'm outside" into "Search" then return"#, view, said: said) == .cannot)
+        #expect(form.read(#"search web "I'm outside""#, view, said: said) == .cannot)
+        #expect(DiveMind.exact("dana", in: said) == nil)
+        #expect(DiveMind.exact("dana@acme.com", in: said) == "dana@acme.com")
+        #expect(DiveMind.exact("email with lunch", in: said) == nil)
+        #expect(DiveMind.exact("", in: said) == nil)
+    }
+
+    @Test func calculatorCanTranslateSpeechOnlyOnAKeypad() {
+        let buttons = Array(0...9).map(String.init) + ["Add", "Equals"]
+        let view = DiveView(ScreenSnapshot(app: "Calculator", items: buttons.map { ScreenItem(kind: .button, name: $0) }))
+        let sum = #"type "2+2=""#
+        #expect(form.read(sum, view, said: "two plus two") == .act(.type("2+2=", into: nil, thenReturn: false), text: sum))
+        #expect(form.read(sum + " then return", view, said: "two plus two") == .cannot)
+        #expect(form.read(#"type "unrelated""#, view, said: "two plus two") == .cannot)
+    }
+
+    @Test func anUnselectedDestinationCannotReceiveTextThroughTheCurrentOne() {
+        let view = DiveView(ScreenSnapshot(app: "Chat", items: [
+            ScreenItem(kind: .row, name: "Support", state: "selected"),
+            ScreenItem(kind: .row, name: "Garden Club"),
+            ScreenItem(kind: .field, name: "Message Support"),
+        ]))
+        let attempt = #"type "hello" into "Message Support" then return"#
+        guard case .missing(let missing) = form.read(attempt, view, said: "post hello to Garden Club") else {
+            Issue.record("A conflicting destination was allowed")
+            return
+        }
+        #expect(missing.unselected == "Garden Club")
+        #expect(view.conflictingSelection(for: "Message Support", payload: "hello Garden Club", said: "post hello Garden Club") == nil)
+    }
+
+    @Test func multiFieldFormsSeparateTypingAndSubmission() {
+        let view = DiveView(ScreenSnapshot(app: "Calendar", items: [
+            ScreenItem(kind: .field, name: "Title"), ScreenItem(kind: .field, name: "Venue"),
+        ]))
+        let text = #"type "Tour" into "Title""#
+        #expect(form.read(text + " then return", view, said: "new event Tour") == .act(.type("Tour", into: 0, thenReturn: false), text: text))
+        let write = DiveMind.Act.type("Tour", into: 0, thenReturn: false)
+        #expect(write.observation(after: text, from: view.screen, to: view.screen) == #"the text in "Title" was verified"#)
+        var errand = DiveMind.Errand(said: "new event Tour")
+        errand.record(write, text: text, before: view.screen, after: view.screen)
+        #expect(errand.fillingForm)
+        for action in [#"click "Publish""#, #"press "return""#, #"type "Tour""#, #"clear "Title""#] {
+            #expect(form.read(action, view, said: errand.said, fillingForm: errand.fillingForm) == .cannot)
+        }
+        let browser = DiveView(ScreenSnapshot(app: "Browser", items: [
+            ScreenItem(kind: .field, name: "URL"), ScreenItem(kind: .field, name: "Search", isOnPage: true),
+        ]))
+        #expect(browser.allowsInlineReturn(in: browser.entry(called: "Search")))
+        #expect(!browser.allowsInlineReturn(in: nil))
+    }
+
+    @Test func unverifiedSubmissionsCannotContinue() {
+        #expect(DiveMind.Act.type("hello", into: 0, thenReturn: true).requiresVisibleChange(on: screen))
+        #expect(DiveMind.Act.key(.enter).requiresVisibleChange(on: screen))
+        #expect(DiveMind.Act.press(3).requiresVisibleChange(on: screen))
+        #expect(!DiveMind.Act.type("hello", into: 0, thenReturn: false).requiresVisibleChange(on: screen))
+    }
+
+    @Test func keysReachTheInjector() {
+        #expect(DiveMind.Key.allCases.map(\.injectorKey) == [.enter, .escape, .space, .tab, .backspace])
+        #expect(DiveMind.Key.enter.injectorKey == TextInjector.Key(rawValue: "enter"))
+    }
+
+    @Test func ambiguousMenuSuffixIsNotAClick() {
+        let items = ["File", "Edit"].map { ScreenItem(kind: .menuItem, name: "Delete", path: [$0]) }
+        let view = DiveView(ScreenSnapshot(app: "Mail", items: items), commands: [0, 1])
+        #expect(view.entry(called: "delete") == nil)
+        #expect(view.entry(called: "File › Delete")?.index == 0)
+    }
+
     @Test func readsActionsBack() {
         let view = DiveView(screen, commands: [5])
-        func act(_ text: String) -> DiveMind.Act? { if case .act(let act, _) = form.read(text, view, said: "tell them I’m late") { act } else { nil } }
+        func act(_ text: String) -> DiveMind.Act? { if case .act(let act, _) = form.read(text, view, said: "tell them I’m late flights") { act } else { nil } }
         #expect(act("click \"general\"") == .press(1) && act("click \"View › Reload\"") == .press(5) && act("show slider \"Speed\"") == .show(4))
         #expect(act("type \"I'm late\" into text field \"Search\" then return") == .type("I’m late", into: 0, thenReturn: true))
-        #expect(act("type \"2+2=\"") == .type("2+2=", into: nil, thenReturn: false))
+        #expect(act("type \"2+2=\"") == nil)
         #expect(act("clear \"Search\"") == .clear(0) && act("set \"Speed\" to \"50%\"") == .set(4, "50%"))
         #expect(act("press \"return\"") == .key(.enter) && act("press \"general\"") == .press(1) && act("click \"reload\"") == .press(5) && act("scroll up") == .scroll(down: false))
         #expect(act("open \"Notes\"") == .open(form.apps[0]) && act("open folder \"Downloads\"") == .folder(.downloads))
@@ -104,7 +179,7 @@ struct DiveMindTests {
             #expect(!missing.kind.isEmpty && missing.near.isEmpty)
         }
         #expect(form.read("press \"Delete\"", mail, said: "") == .act(.press(1), text: "click \"Delete\""))
-        #expect(form.read("press \"delete\"", mail, said: "") == .act(.key(.delete), text: "press \"delete\""))
+        #expect(form.read("press \"delete\"", mail, said: "") == .act(.press(1), text: "click \"Delete\""))
         #expect(form.read("press \"Return\"", mail, said: "") == .act(.key(.enter), text: "press \"Return\""))
     }
 
@@ -162,7 +237,6 @@ struct DiveMindTests {
         ("I'll be late", "write that I’ll be late.", "I’ll be late"),
         ("see you at nine", "Type see you at nine tomorrow.", "see you at nine"),
         ("Hello, Sam. Thanks", "put down hello Sam, thanks", "hello Sam, thanks"),
-        ("something else", "write hello", "something else"),
         ("see you at nine tomorrow", "Type see you at nine tomorrow.", "see you at nine tomorrow."),
     ])
     func keepsTheWordsSaid(_ words: String, _ said: String, _ exact: String) {

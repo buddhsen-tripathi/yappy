@@ -60,7 +60,7 @@ struct OnboardingView: View {
             }
         case .microphone:
             StepLayout(title: "Let Yappy hear you",
-                       message: "It listens only while you hold your key. Audio never leaves this Mac.") {
+                       message: "It listens while you hold your key or use hands-free dictation or Dive. Audio stays on this Mac.") {
                 MarkStage(done: granted[.microphone] ?? false)
             } controls: {
                 PermissionStatus(permission: .microphone, granted: granted[.microphone] ?? false, action: "Allow Microphone")

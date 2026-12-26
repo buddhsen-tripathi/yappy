@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import Testing
@@ -57,16 +58,46 @@ import Testing
 @Suite("Dive words") struct DiveWordsTests {
     @Test(arguments: ["Yappy dive.", "Yappy, dive!", "Yappi die", "yappy drive", "Hey Yappy, dive", "Yappy dive in", "Yappy dives"])
     func startsDive(_ said: String) {
-        #expect(CommandRouter().parse(said).actions == [CommandAction(.dive)])
+        #expect(CommandRouter(diveEnabled: true).parse(said).actions == [CommandAction(.dive)])
+    }
+
+    @Test func diveRequiresOptIn() {
+        #expect(!Preferences().diveEnabled)
+        #expect(!CommandRouter().parse("Yappy dive").actions.contains { $0.kind == .dive })
     }
 
     @Test func theFirstRequestCanComeWithIt() {
-        #expect(CommandRouter().parse("Yappy dive, open Safari").actions == [CommandAction(.dive, "open Safari")])
+        #expect(CommandRouter(diveEnabled: true).parse("Yappy dive, open Safari").actions == [CommandAction(.dive, "open Safari")])
     }
 
-    @Test(arguments: ["Yappy, drive me to work", "I love to dive", "Yappy, die Antwort", "Yappy, five times nine", "The yappy dog"])
+    @Test(arguments: ["happy five", "Yappy dive into the details", "Yappy, drive me to work", "I love to dive", "Yappy, die Antwort", "Yappy, five times nine", "The yappy dog"])
     func doesNotStartDive(_ said: String) {
-        #expect(!CommandRouter().parse(said).actions.contains { $0.kind == .dive })
+        #expect(!CommandRouter(diveEnabled: true).parse(said).actions.contains { $0.kind == .dive })
+    }
+
+    @Test func correctionRequiresTheSameFieldAndVerbatimText() {
+        let field = ScreenElement(ax: AXUIElementCreateApplication(1))
+        let other = ScreenElement(ax: AXUIElementCreateApplication(2))
+        let observed = FocusContext(field: field, textBeforeCaret: "Meet Thursday")
+        #expect(observed.stillContains(" Thursday", in: field))
+        #expect(!observed.stillContains(" Thursday", in: other))
+        #expect(!observed.stillContains("  Thursday", in: field))
+        #expect(!FocusContext(field: field).stillContains("Thursday", in: field))
+        #expect(!FocusContext.empty.stillContains("", in: nil))
+    }
+
+    @Test func confirmationBelongsToOnePrompt() {
+        let prompt = UUID()
+        #expect(DiveWords.response("yes", prompt: prompt, spokenDuring: nil) == .ignore)
+        #expect(DiveWords.response("yes", prompt: prompt, spokenDuring: UUID()) == .ignore)
+        #expect(DiveWords.response("click send", prompt: nil, spokenDuring: prompt) == .ignore)
+        #expect(DiveWords.response("Yes, please!", prompt: prompt, spokenDuring: prompt) == .approve)
+        for answer in ["okay", "yes no", "right", "click send", "no"] {
+            #expect(DiveWords.response(answer, prompt: prompt, spokenDuring: prompt) == .decline)
+        }
+        for stop in ["stop", "stop listening", "end dive"] {
+            #expect(DiveWords.response(stop, prompt: prompt, spokenDuring: nil) == .end)
+        }
     }
 
     @Test func controlsCountOnlyAlone() {
@@ -132,7 +163,7 @@ struct DiveSpeechTests {
             for start in stride(from: 0, to: audio.count, by: 960) {
                 for case .ended(let said) in detector.add(Array(audio[start..<min(start + 960, audio.count)])) where !said.isEmpty {
                     let text = try await engine.transcribe(said).text
-                    let first = CommandRouter().parse(text).actions.first?.kind
+                    let first = CommandRouter(diveEnabled: true).parse(text).actions.first?.kind
                     print("[dive]   \(text) → \(first == .dive ? "STARTS" : DiveWords.control(DiveWords.withoutWake(text)).map { "\($0)" } ?? "")")
                 }
             }

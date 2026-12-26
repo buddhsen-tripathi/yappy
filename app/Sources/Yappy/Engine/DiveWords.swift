@@ -19,6 +19,18 @@ enum DiveWords {
                   "remove the circle", "remove the arrow", "remove the note", "hide the drawing", "hide the drawings"]),
     ]
 
+    enum Response: Equatable { case end, approve, decline, ignore, request }
+
+    /// A late transcript may cancel a session, but only fresh speech can approve the current prompt.
+    static func response(_ request: String, prompt: UUID?, spokenDuring: UUID?) -> Response {
+        let control = control(request)
+        if control == .stop || control == .end { return .end }
+        guard prompt == spokenDuring else { return .ignore }
+        guard prompt != nil else { return .request }
+        let words = MacAction.words(request)
+        return words == ["yes"] || words == ["yes", "please"] ? .approve : .decline
+    }
+
     /// Only when it's all that was said: "stop" is a control, "stop the video" is a request.
     static func control(_ text: String) -> Control? {
         let said = text.lowercased().replacingOccurrences(of: "’", with: "'")

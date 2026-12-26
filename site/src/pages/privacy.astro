@@ -8,6 +8,7 @@ const sections = [
     title: "What it hears",
     items: [
       "Yappy listens only while you hold the key, or until you stop hands-free listening.",
+      "In Dive, say “stop” or press Esc to stop listening. Dive also ends after three idle minutes.",
       "The notch, or the pill on other screens, shows whenever it's listening.",
       "Your speech is turned into text on your Mac, and never sent anywhere.",
     ],
@@ -19,18 +20,21 @@ const sections = [
       "The field you dictate into, around each paste, to learn a word you fixed.",
       "The text before your cursor right after a dictation, to check a spoken fix still applies.",
       "For “Yappy, …” requests, the window title and selected text, unless you turn that off.",
-      "Never password fields or terminals.",
+      "With window sharing, Dive and “where’s …” can read the names and positions of controls and short visible text. Dive can click controls and type for you.",
+      "Yappy reads back the expected text locally to verify edits and submissions. It skips secure password fields and supported terminals.",
     ],
   },
   {
     title: "What it sends",
     items: [
       "The speech model, downloaded once from models.heyyappy.com and checked against a fingerprint.",
+      "If you choose Dive, its model downloads from Google’s repository on Hugging Face. Yappy verifies it before installation.",
       "A daily check for a new version, which you can turn off. Updates are never installed for you.",
       "If you turn on search answers in the notch, the words of a “Yappy, search …” go to search.heyyappy.com.",
       "That server gets results from TinyFish, which logs searches made with our key and may use them to improve its models.",
       "It keeps results for a day, and doesn't record who searched.",
-      "Nothing else. There are no accounts, analytics or crash reports.",
+      "Actions you approve, such as opening websites or sending messages, use the destination app’s network connection.",
+      "There are no Yappy accounts, analytics or crash reports.",
     ],
   },
   {
@@ -55,7 +59,8 @@ const sections = [
 
 // The places Yappy talks to, and when.
 const internet = [
-  ["models.heyyappy.com", "The model, once"],
+  ["models.heyyappy.com", "Speech model, once"],
+  ["huggingface.co", "Optional Dive model"],
   ["heyyappy.com", "A daily version check"],
   ["search.heyyappy.com", "Only if search is on"],
 ];
@@ -71,7 +76,7 @@ const internet = [
     <section class="band">
       <h2 class="title">How Yappy works</h2>
       <!-- Wide screens: the Mac on the left, the internet on the right. -->
-      <svg class="diagram wide" viewBox="0 0 1000 400" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests that start with Yappy go to Apple's on-device model. The only connections out are the model download, a daily version check, and search if you turn it on.">
+      <svg class="diagram wide" viewBox="0 0 1000 400" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests use on-device models. Yappy connects for model downloads, the daily version check and optional search.">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head" /></marker>
         </defs>
@@ -91,7 +96,7 @@ const internet = [
         <text class="s" x="586" y="140" text-anchor="middle">Text and commands</text>
 
         <rect class="node" x="498" y="236" width="176" height="76" rx="14" />
-        <text class="t" x="586" y="270" text-anchor="middle">Apple's model</text>
+        <text class="t" x="586" y="270" text-anchor="middle">Local models</text>
         <text class="s" x="586" y="292" text-anchor="middle">“Yappy, …” requests</text>
 
         <path class="line" d="M198 198H246" marker-end="url(#arrow)" />
@@ -101,16 +106,16 @@ const internet = [
         <text class="zone-label" x="760" y="50">The internet</text>
         {internet.map(([host, when], i) => (
           <g>
-            <path class="line dashed" d={`M700 ${118 + i * 104}H754`} />
-            <rect class="node far" x="760" y={80 + i * 104} width="230" height="76" rx="14" />
-            <text class="t small" x="875" y={114 + i * 104} text-anchor="middle">{host}</text>
-            <text class="s" x="875" y={136 + i * 104} text-anchor="middle">{when}</text>
+            <path class="line dashed" d={`M700 ${103 + i * 82}H754`} />
+            <rect class="node far" x="760" y={65 + i * 82} width="230" height="76" rx="14" />
+            <text class="t small" x="875" y={99 + i * 82} text-anchor="middle">{host}</text>
+            <text class="s" x="875" y={121 + i * 82} text-anchor="middle">{when}</text>
           </g>
         ))}
       </svg>
 
       <!-- Narrow screens: the same, top to bottom. -->
-      <svg class="diagram tall" viewBox="0 0 360 720" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests that start with Yappy go to Apple's on-device model. The only connections out are the model download, a daily version check, and search if you turn it on.">
+      <svg class="diagram tall" viewBox="0 0 360 804" role="img" aria-label="Your voice goes from the microphone to Yappy's speech model on your Mac. Text goes to your app; requests use on-device models. Yappy connects for model downloads, the daily version check and optional search.">
         <defs>
           <marker id="arrow-tall" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head" /></marker>
         </defs>
@@ -130,7 +135,7 @@ const internet = [
         <text class="s" x="97" y="374" text-anchor="middle">Text and commands</text>
 
         <rect class="node" x="188" y="318" width="150" height="80" rx="14" />
-        <text class="t" x="263" y="352" text-anchor="middle">Apple's model</text>
+        <text class="t" x="263" y="352" text-anchor="middle">Local models</text>
         <text class="s" x="263" y="374" text-anchor="middle">“Yappy, …” requests</text>
 
         <path class="line" d="M180 136V170" marker-end="url(#arrow-tall)" />

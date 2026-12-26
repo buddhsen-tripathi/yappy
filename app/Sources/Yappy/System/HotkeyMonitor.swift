@@ -84,7 +84,7 @@ final class HotkeyMonitor {
             if pressedAt != nil {
                 cancel()  // a chord, not push-to-talk
             } else if event.keyCode == Self.escapeKeyCode, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-                onEscape?()
+                if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != ScreenHand.signature { onEscape?() }
             }
             return
         }

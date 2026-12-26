@@ -1,8 +1,7 @@
 # Yappy architecture
 
 Yappy is private dictation for non-native English speakers on macOS, with voice
-commands built in. Everything runs on the Mac. After the first model download,
-it goes online only for the daily version check (can be turned off) and, if chosen, searches in the notch.
+commands built in. Everything runs on the Mac. The app downloads the speech model on first use and Gemma only on request. The daily version check and searches in the notch are optional.
 
 The repository has two planes:
 
@@ -24,7 +23,7 @@ Only models cross from the lab to the app: the speech model, a CoreML bundle (`y
 | Action command latency (p99) | < 50 ms | "press enter", "scratch that", "new line" |
 | Dictation commit latency (p99) | < 250 ms | hotkey release → text at the cursor |
 | Local Q&A time to first token (p99) | < 250 ms | "Yappy search this", "Yappy answer" |
-| Network calls | version check, searches | after the first model download |
+| Network calls | model downloads, version check, searches | Gemma is optional |
 
 ## 2. Base models
 
@@ -177,10 +176,15 @@ Data on disk: `~/Library/Application Support/Yappy/`
 
 Every item can be viewed and cleared from Settings › Privacy.
 
-### Yappy Dive (in development)
+### Yappy Dive (experimental)
 
-Every request goes round one loop in `DiveController`: look at the screen, ask for the next action, do it, look
-again, until the answer is "done".
+Dive is off by default, including for existing preferences files. The decision model ships in the app. The Privacy pane uses the same resumable, SHA-256-checked downloader as speech for a pinned Gemma GGUF from Hugging Face. It requires both the experimental switch and
+window sharing in Settings › Privacy. The controller ends the session when either switch is turned off.
+
+`DiveController` reads the screen again after each action. Both spoken shortcuts and model key actions ask for
+confirmation. Each prompt accepts only “yes” or “yes please” begun during that prompt. Esc and spoken stop
+end the session even during confirmation. The assistant's own synthetic Esc is tagged to avoid a time-based
+exception that would also ignore a real key press.
 
 ```
 UtteranceDetector ─▶ ParakeetCoreML ─▶ request ─┐
@@ -191,7 +195,8 @@ ScreenReader ─▶ DiveView (the screen as text) ─▶ DiveMind (Gemma) ─▶
 ```
 
 - `DiveView` describes the screen area by area and row by row, calling everything that can be used by its name. It
-  uses only where things are, so it works the same in every app.
+  uses layout, control names and selection state. A named but unselected row outside the text being dictated
+  can block a write and prompt the model to reconsider the destination. This check never selects a row itself.
 - `DiveMind` holds the instructions and the list of actions. Gemma writes the goal, what the screen shows of it, and
   the action, in a form a grammar keeps to. After each action it's told what changed on the screen. When it names
   something that isn't there, nothing else is pressed instead: it's told so, and looks again.
@@ -201,10 +206,43 @@ ScreenReader ─▶ DiveView (the screen as text) ─▶ DiveMind (Gemma) ─▶
 - `Keypad` turns a sum into the buttons of the calculator on screen.
 - `DiveOverlay` draws its cursor and the marks it leaves.
 
-On our 62 simulated tasks it gets 40 done, and says "done" on 11 that aren't. A look takes about a second on an M4.
+The planner can propose a span of the current utterance for typing or searching. Swift copies the spoken
+text with its original case. Calculator expressions have a separate path limited to available keypad buttons.
+Swift checks the front app, window and focused Accessibility element again after approval. It uses the
+field's own value setter for replacements and clearing. When editing a form with multiple inputs, Swift
+drops an attached Return and tells the planner which field was verified. For the rest of that request the
+planner can only fill named fields. Submission needs a new request. A combined type-and-Return step
+in a single input requires exact readback of the entire field before submission. A changed screen alone cannot prove delivery.
+
+Ordinary dictation runs separately. A message with a trailing send action needs an initially empty field
+and exact readback in that same field. In editors without reliable Accessibility support, check the draft
+and send manually. Follow-up corrections require the same field and exact text before the caret. An
+unverifiable correction can be copied from the notch without deleting anything.
+
+#### Checking simulated plans
+
+The earlier simulator counted some wrong destinations and unwanted sends as successes. Its aggregate
+score cannot establish that Dive is ready to ship. To run the current planner against four simulated
+screens, use the local models in `exports/decide` and `data/models/gemma-4-e2b.gguf`. The Swift test
+writes predictions without touching real apps. The Python command returns a failing exit code if any
+reviewed plan fails. Run only the second command to check an existing JSONL trace.
+
+```sh
+mkdir -p .context/tmp
+YAPPY_DIVE_REPLAY_OUT="$PWD/.context/tmp/dive.jsonl" swift test --disable-keychain --package-path app --filter DiveReplayTests
+python -m yappy.dive_eval tests/fixtures/dive_plans.json .context/tmp/dive.jsonl
+```
+
+The simulation advances only along reviewed action sequences and stops at the first unexpected executable action.
+It scores the action after Swift validation, including any skipped Return or retry for an unavailable target.
+Each record supplies `id`, `said`, `end` and `log`. Log entries are action strings or pairs of action and
+screen description, ending with the stop action. The check compares the entire ordered sequence to a
+reviewed plan and requires an explicit successful stop. It ignores the old success flag, model commentary
+and unreviewed IDs. Missing or duplicate cases fail. The four fixtures cover a repository search, an
+unsent draft, a direct message and a channel post. They test plan selection only. Verify actual effects
+separately in disposable apps before expanding access.
 
 Not built yet:
-- downloading Dive's models in the app
 - streaming commits
 - the personal adapter
 

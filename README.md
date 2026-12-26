@@ -50,15 +50,14 @@ Speech recognition runs on your Mac, with a model fine-tuned for English spoken 
 | "Yappy, make it more formal" | Rewrites the selection, or what you just dictated |
 | "Yappy, undo" | Takes back Yappy's last change |
 
-The full list is on the Commands page in the app. "Yappy, …" needs Apple Intelligence.
+The Commands page lists the built-in actions. Answers, rewrites and some actions require Apple Intelligence.
 
-### In development
-
-These are in the code, not in the released app.
+### Voice control
 
 - **Point at it.** "Yappy, where's dark mode?" rings the button or menu in the app in front.
-- **Yappy Dive.** Say "Yappy Dive" and it keeps listening, and works your apps with a cursor of its own: "open Calculator", "put this on the left".
-  - It asks before it deletes, sends or quits. "Stop", Esc or a click stops it.
+- **Yappy Dive** is experimental and off by default. In Settings › Privacy, allow window sharing, download the 3.35 GB model, then enable Dive. Say "Yappy Dive", then "open Calculator" or "put this on the left".
+  - Check the destination and text in the notch. Say "yes" to approve a prompt. Say "stop", press Esc or click outside Yappy to end Dive.
+  - Use a test account and disposable drafts. Dive can choose the wrong control, and some clicks happen without confirmation.
   - It isn't reliable yet. Simple requests can fail, and it can say it's done when it isn't.
 
 ## Install
@@ -67,26 +66,28 @@ Download it from **[heyyappy.com/download](https://heyyappy.com/download)**.
 
 - macOS 15 or later on Apple Silicon.
 - About 500 MB of disk for the speech model, downloaded on first run.
-- "Yappy, …" needs macOS 26 with Apple Intelligence.
+- Answers and rewrites need macOS 26 with Apple Intelligence. Dictation and Dive run without it.
 - Yappy tells you when an update is out. It never installs anything itself.
 
 ## Privacy
 
 Your voice is transcribed on your Mac and is never uploaded. There is no account and no analytics.
 
-Yappy goes online for three things, and you can check each one in the code:
+Yappy connects to these services for downloads, update checks and optional search.
 
 | When | What is sent | Code |
 |---|---|---|
 | First run | A download of the speech model from models.heyyappy.com, checked against pinned SHA-256s | `ModelRelease+Current.swift` |
+| Optional Dive setup | A 3.35 GB model download from Google’s Hugging Face repository, verified against a pinned SHA-256 | `Gemma.swift`, `ModelDownload.swift` |
 | Once a day | A fetch of heyyappy.com/version.json (off in Settings) | `UpdateCheck.swift` |
 | "Yappy, search …", only with results in the notch turned on | The search words, to search.heyyappy.com, which uses the TinyFish free tier and caches results for a day under a hash | `WebSearch.swift`, `search/` |
 
 - Answers, fixes and rewrites use Apple's on-device model (`LocalModel.swift`).
-- The microphone is on only while you hold the key or use hands-free.
+- The microphone is on while you hold the key, dictate hands-free or use Dive.
 - Accessibility lets Yappy see where your cursor is and type there.
-- In development: "Yappy, where's …" and Yappy Dive read the names and places of the controls in the app in front, and short texts showing in it (`ScreenReader.swift`). They skip what's typed in fields, and terminals. It's all on your Mac, and off when sharing the window is off in Settings.
-- In development: Yappy Dive keeps the microphone on until you stop it, or for three minutes with nothing said.
+- "Yappy, where's …" and Dive use window sharing to read control names, positions and short visible text on your Mac. The planner skips field contents and terminals. To verify edits and submissions, Swift reads back the expected text locally. The planner does not receive that readback.
+- A local answer that needs live information prompts you to ask for a search. Explicit searches and confirmed Dive links can open your browser, where the browser and destination site's privacy settings apply.
+- Yappy Dive keeps the microphone on until you stop it, or for three minutes with nothing said.
 - Your vocabulary, history, optional recordings and corrections stay in `~/Library/Application Support/Yappy/`. Settings › Privacy clears them.
 
 [heyyappy.com/privacy](https://heyyappy.com/privacy) lists everything Yappy reads, keeps and sends.
@@ -104,21 +105,18 @@ Yappy goes online for three things, and you can check each one in the code:
 hf download Buddhsen/yappy-0.1-beta --include "coreml/*" --local-dir models   # the model (468 MB)
 mkdir -p exports && mv models/coreml/yappy-0.1-beta-coreml exports/
 app/run.sh                    # build, sign and launch (looks for exports/yappy-0.1-beta-coreml)
-app/run.sh --package          # the release .dmg (~5 MB; the app downloads the model on first run). Signed
+app/run.sh --package          # the release .dmg (speech model downloads on first run). Signed
                               # with Developer ID and notarized when that identity and YAPPY_NOTARY_PROFILE are set
 app/run.sh --package --with-model   # an offline .dmg with the model inside
 swift test --package-path app
 ```
 
-Yappy Dive needs two more models, and stays off without them:
+The release app includes the decision model. For source builds, export it with [train/README.md](train/README.md) before building. Dive needs Gemma too. Download it in Settings › Privacy or stage it for development with these commands.
 
 ```bash
 hf download google/gemma-4-E2B-it-qat-q4_0-gguf gemma-4-E2B_q4_0-it.gguf --local-dir data/models   # 3.3 GB
 mv data/models/gemma-4-E2B_q4_0-it.gguf data/models/gemma-4-e2b.gguf
 ```
-
-The other is the decision model in `exports/decide`, which isn't published yet. [train/README.md](train/README.md)
-has the scripts that make it and the data they read.
 
 The app loads the first model bundle it finds: the one picked in Settings, `YAPPY_MODEL_PATH`, the
 copy inside the app, `~/Library/Application Support/Yappy/Models/`, then `exports/` in this repo, each

@@ -13,7 +13,7 @@ enum Keypad {
     ]
 
     private static func button(_ names: [String], in items: [ScreenItem]) -> Int? {
-        names.lazy.compactMap { name in items.firstIndex { !$0.isMenu && $0.isEnabled && $0.name == name } }.first
+        names.lazy.compactMap { name in items.firstIndex { $0.kind == .button && $0.isEnabled && $0.name == name } }.first
     }
 
     /// Whether the window has a button for every digit.
@@ -36,6 +36,6 @@ enum Keypad {
                 left.removeFirst(sign.count)
             } else { return nil }
         }
-        return found
+        return found.isEmpty ? nil : found
     }
 }

@@ -23,6 +23,14 @@ under CC BY-SA 4.0; see docs/MODEL_CARD.md.
 Third-party software
 --------------------
 
+The bundled decision model is a fine-tune of BAAI/bge-small-en-v1.5
+(https://huggingface.co/BAAI/bge-small-en-v1.5), distributed under the
+MIT License below. Copyright (c) 2022 staoxiao (FlagEmbedding).
+
+The optional Gemma 4 E2B model is downloaded separately from Google
+(https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf).
+Its license is Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
 The app includes llama.cpp (https://github.com/ggml-org/llama.cpp):
 
 MIT License

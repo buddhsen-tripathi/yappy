@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.4</string>
+	<string>0.1.5</string>
 	<key>CFBundleVersion</key>
-	<string>5</string>
+	<string>6</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
@@ -35,6 +35,6 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Buddhsen Tripathi. Free software under the GNU GPL, version 3.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Yappy listens only while you hold the key, or in hands-free mode until you stop it, and transcribes on this Mac.</string>
+	<string>Yappy listens only while you hold the key, or while hands-free dictation or Yappy Dive is active, and transcribes on this Mac.</string>
 </dict>
 </plist>

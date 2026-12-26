@@ -268,6 +268,7 @@ private struct ShortcutEditor: View {
 // MARK: Privacy
 
 private struct PrivacySettings: View {
+    @Environment(AppState.self) private var state
     @Environment(PreferencesStore.self) private var store
     @Environment(StatsStore.self) private var stats
     @Environment(HistoryController.self) private var history
@@ -306,6 +307,31 @@ private struct PrivacySettings: View {
                 }
                 SettingsRow("Let “Yappy, …” see the window and selection") {
                     Toggle("Share window and selection", isOn: $store.prefs.shareFocusContext).labelsHidden()
+                }
+            }
+            SettingsGroup(title: "Yappy Dive (experimental)") {
+                switch state.diveDownload {
+                case .running(let done, let total):
+                    SettingsRow("Downloading Gemma · \(100 * done / total)%", subtitle: "You can close Settings while it downloads.") {
+                        PillButton("Pause") { state.pauseDiveDownload() }
+                    }
+                case .failed(let reason):
+                    SettingsRow("Couldn't download Gemma", subtitle: reason) {
+                        PillButton("Try again") { state.requestDiveDownload() }
+                    }
+                case nil:
+                    if Gemma.file == nil {
+                        SettingsRow("Get the Dive model", subtitle: "Gemma 4 E2B from Hugging Face. Runs on your Mac. You can enable Dive after download.") {
+                            PillButton("Download 3.35 GB") { state.requestDiveDownload() }
+                        }
+                    } else {
+                        SettingsRow("Enable Yappy Dive", subtitle: store.prefs.shareFocusContext
+                                    ? "Say “Yappy Dive” to keep listening and control apps. It can click without asking. Esc ends Dive."
+                                    : "Turn on window and selection sharing above to use Dive.") {
+                            Toggle("Enable Yappy Dive", isOn: $store.prefs.diveEnabled).labelsHidden()
+                                .disabled(!store.prefs.shareFocusContext && !store.prefs.diveEnabled)
+                        }
+                    }
                 }
             }
             SettingsGroup(title: "Saved on this Mac") {

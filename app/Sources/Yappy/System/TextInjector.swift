@@ -24,8 +24,6 @@ final class TextInjector {
     /// Apps don't acknowledge a paste: wait this long before putting the old clipboard back.
     static let clipboardRestoreDelay: Duration = .milliseconds(750)
 
-    /// Characters typed by the last dictation (for "scratch that").
-    private(set) var lastInsertedLength = 0
     private var pendingRestore: (items: [[NSPasteboard.PasteboardType: Data]], task: Task<Void, Never>)?
 
     var canPost: Bool { AXIsProcessTrusted() }
@@ -41,7 +39,6 @@ final class TextInjector {
         pasteboard.setString(text, forType: .string)
         let ours = pasteboard.changeCount
         post(CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
-        lastInsertedLength = text.count
         pendingRestore = (saved, Task { [weak self] in
             try? await Task.sleep(for: Self.clipboardRestoreDelay)
             guard !Task.isCancelled else { return }
@@ -66,19 +63,12 @@ final class TextInjector {
         post(CGKeyCode(kVK_ANSI_Z), flags: .maskCommand)
     }
 
-    /// Deletes the last dictation with one backspace per character.
-    func deleteLastInsertion() {
-        for _ in 0..<lastInsertedLength { post(Key.backspace.code, flags: []) }
-        lastInsertedLength = 0
-    }
-
     /// Turns `old`, just typed and still before the cursor, into `new`: backspaces over the part that
     /// changes and pastes the rest, so a one-word fix doesn't retype the sentence.
     func replace(_ old: String, with new: String) {
         let edit = Self.tailEdit(from: old, to: new)
         for _ in 0..<edit.delete { post(Key.backspace.code, flags: []) }
         insert(edit.insert)
-        lastInsertedLength = new.count
     }
 
     /// How many characters to delete from the end of `old`, and what to type after, to get `new`.
@@ -93,6 +83,7 @@ final class TextInjector {
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
             event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: ScreenHand.signature)
             event.post(tap: .cghidEventTap)
         }
     }

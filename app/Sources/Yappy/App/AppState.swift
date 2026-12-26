@@ -57,6 +57,9 @@ final class AppState {
     /// Folder of the loaded model bundle.
     var modelPath: String?
     var download: Download?
+    var diveDownload: Download?
+    @ObservationIgnored var requestDiveDownload: @MainActor () -> Void = {}
+    @ObservationIgnored var pauseDiveDownload: @MainActor () -> Void = {}
     /// A newer version on heyyappy.com, if there is one (`UpdateCheck`).
     var update: String?
     var updateCheckedAt: Date?

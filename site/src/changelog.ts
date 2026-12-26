@@ -1,6 +1,15 @@
 // Every release, newest first. The home page shows the latest few; /changelog shows them all.
 export const releases = [
   {
+    version: "0.1.5", date: "2026-12-25", title: "Try Yappy Dive",
+    changes: [
+      "Say “Yappy Dive” to work in your apps by voice. Try “open Calculator”, then “put this window on the left”. Press Esc or say “stop” to finish.",
+      "Dive is experimental and off by default. In Settings › Privacy, download the 3.35 GB model and enable Dive. It needs window sharing and runs on your Mac.",
+      "“Yappy, where’s …” can point to a control in the current app.",
+      "Yappy checks the text before sending a dictated message or changing your last dictation. If it can’t verify a correction, click the suggestion to copy it.",
+    ],
+  },
+  {
     version: "0.1.4", date: "2026-12-19", title: "Mac actions and search in the notch",
     changes: [
       "“Yappy, open Safari” opens apps and sites, controls music, moves windows and sets timers.",

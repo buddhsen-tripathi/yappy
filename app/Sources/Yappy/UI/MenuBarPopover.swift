@@ -27,7 +27,9 @@ struct MenuBarPopover: View {
             HStack(spacing: Theme.Spacing.s) {
                 PillButton("Open Yappy", kind: .primary) { open(.home) }
                 // Out of the way first: Yappy Dive works in the app behind this window.
-                PillButton(state.phase == .diving ? "End Dive" : "Yappy Dive") { dismiss(); toggleDive() }
+                if store.prefs.diveEnabled {
+                    PillButton(state.phase == .diving ? "End Dive" : "Yappy Dive") { dismiss(); toggleDive() }
+                }
                 Spacer(minLength: 0)
                 FooterLink("Settings…") { openSettings() }
                     .keyboardShortcut(",")

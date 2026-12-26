@@ -82,7 +82,44 @@ struct DiveView: Sendable {
     /// What someone means by a name: exactly that, in other capitals, or the last part of a menu command's.
     func entry(called name: String, among kinds: [ScreenItem.Kind] = ScreenItem.Kind.allCases) -> Entry? {
         let small = name.lowercased(), some = entries.filter { kinds.contains(screen.items[$0.index].kind) }
-        return some.first { $0.name == name } ?? some.first { $0.name.lowercased() == small } ?? some.first { $0.name.lowercased().hasSuffix("› " + small) }
+        let matched = some.filter { $0.name.lowercased() == small }
+        if !matched.isEmpty { return matched.count == 1 ? matched[0] : nil }
+        let ends = some.filter { $0.name.lowercased().hasSuffix("› " + small) }
+        return ends.count == 1 ? ends[0] : nil
+    }
+
+    /// In a form with multiple inputs, editing one field and submitting the form are separate
+    /// decisions. A browser's address bar is outside the page's form.
+    func allowsInlineReturn(in field: Entry?) -> Bool {
+        Self.fields(in: screen, alongside: field?.index).count == 1
+    }
+
+    static func fields(in screen: ScreenSnapshot, alongside index: Int?) -> [Int] {
+        let onPage = index.map { screen.items[$0].isOnPage == true }
+        return screen.items.indices.filter {
+            let item = screen.items[$0]
+            return item.kind == .field && item.isEnabled && (onPage == nil || onPage == (item.isOnPage == true))
+        }
+    }
+
+    /// A write in a list/detail view may go to the currently selected conversation or document.
+    /// If the request names another row outside the text to insert, ask the planner to look again.
+    /// The match can veto a write, never authorize one or pick a replacement.
+    func conflictingSelection(for field: String?, payload: String, said: String) -> String? {
+        let rows = screen.items.filter { $0.kind == .row && $0.isEnabled && !$0.name.isEmpty }
+        guard rows.contains(where: { $0.state == "selected" }) else { return nil }
+        func tokens(_ text: String) -> String { " " + MacAction.words(text).joined(separator: " ") + " " }
+        let request = tokens(said), body = tokens(payload), destination = tokens(field ?? screen.window ?? "")
+        for row in rows where row.state != "selected" {
+            let words = MacAction.words(row.name)
+            guard let first = words.first else { continue }
+            let full = tokens(row.name)
+            let match = request.contains(full) ? full : " \(first) "
+            guard request.contains(match), !body.contains(match), !destination.contains(match) else { continue }
+            if match != full, rows.filter({ MacAction.words($0.name).first == first }).count != 1 { continue }
+            return Self.quotable(row.name)
+        }
+        return nil
     }
 
     /// Names that have this one in them.

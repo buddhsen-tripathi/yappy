@@ -88,6 +88,7 @@ struct Preferences: Codable, Equatable, Sendable {
     var modelPath: String?
     var vocabulary: [VocabularyTerm] = []
     var boostStrength = BoostStrength.normal
+    var diveEnabled = false
     var commands: [CustomCommand] = []
 
     init() {}
@@ -124,6 +125,7 @@ struct Preferences: Codable, Equatable, Sendable {
         modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath)
         vocabulary = try c.decodeIfPresent([VocabularyTerm].self, forKey: .vocabulary) ?? d.vocabulary
         boostStrength = (try? c.decodeIfPresent(BoostStrength.self, forKey: .boostStrength)) ?? d.boostStrength
+        diveEnabled = try c.decodeIfPresent(Bool.self, forKey: .diveEnabled) ?? d.diveEnabled
         commands = try c.decodeIfPresent([CustomCommand].self, forKey: .commands) ?? d.commands
     }
 

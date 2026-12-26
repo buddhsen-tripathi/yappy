@@ -76,7 +76,7 @@ final class FloatingPillController {
                 place()
                 panel.orderFrontRegardless()
             }
-        case .idle, .answering:
+        case .idle, .answering, .diving:
             break  // PillView animates out; the empty transparent panel stays harmlessly on top
         }
     }
@@ -191,7 +191,7 @@ enum PillMode: Equatable {
             self = .badge(symbol: badge.symbol, label: badge.canUndo ? "\(badge.label) · Click to undo" : badge.label,
                           isError: false)
         case .error(let message): self = .badge(symbol: "exclamationmark.triangle.fill", label: message, isError: true)
-        case .idle, .answering: self = showAlways ? .resting : .hidden
+        case .idle, .answering, .diving: self = showAlways ? .resting : .hidden
         }
     }
 

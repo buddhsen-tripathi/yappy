@@ -121,6 +121,30 @@ Accent Archive (CC BY-NC-SA 2.0, eval only), and `command_clips.py` can render c
 (Apple licence: personal, non-commercial). They are for lab comparisons: `mix --commercial-only`
 refuses every row from them, and a model trained on them can't be released.
 
+## Decision model
+
+The small model behind "Yappy, where's …", which also helps Yappy Dive find controls on busy screens. It's a fine-tune of
+`BAAI/bge-small-en-v1.5` (MIT), small enough to train on the Mac.
+
+```bash
+uv run python train/decide.py --data data/decisions data/decisions-v2 --out runs/decide      # keeps the best epoch
+uv run python train/export_decide.py --checkpoint runs/decide/best.pt --out exports/decide   # CoreML, compiled
+app/run.sh                                                                                   # puts it in the app
+YAPPY_DECIDE=$PWD/exports/decide swift test --package-path app --filter DecisionModelTests
+```
+
+It was trained on synthetic data, which isn't published. Each folder given to `--data` holds two files, one JSON object a line:
+
+* `screens.jsonl`: `screen_id`, and `items`, each with an `id`, a `name` and the `path` of menus or groups above it.
+* `examples.jsonl`:
+  * `screen_id`, `split` (`train` or `val`; others are left out), `text`, and `heard`, the same with speech recognition's mistakes, or null;
+  * `route`: `show`, `do`, `text`, `answer`, `cancel` or `action`; `action` names one of `ACTIONS` in `decide.py`;
+  * `target` and `when`: the words that say them, or null; `lookup`: set when an answer needs the web;
+  * for `show` and `do`, `steps`: `said`, `want` (the ids of the right controls, empty when there is none), `op` (one of
+    `OPS`, or null), `value`, and `later` when its control isn't on this screen yet. A single `want` does for one step.
+
+Keep whole apps out of `train` for `val`: the score is for apps the model hasn't seen.
+
 ## Understanding model (in progress)
 
 A ~30M-parameter text encoder that labels each word (keep or delete, punctuation, capital) and

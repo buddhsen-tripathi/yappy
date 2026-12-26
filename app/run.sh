@@ -6,10 +6,12 @@
 #   app/run.sh --package       the release, as build/Yappy-<version>.dmg: the app downloads its model on first run
 #   app/run.sh --package --with-model   an offline .dmg with the model inside the app
 #   YAPPY_MODEL_PATH=/path     use another CoreML bundle (default: <repo>/exports/yappy-0.1-beta-coreml)
+#   YAPPY_GEMMA_PATH=/path     use another Gemma file for Yappy Dive (default: <repo>/data/models/gemma-4-e2b.gguf)
 #   YAPPY_SIGN_IDENTITY=…      codesign identity (default: --package prefers "Developer ID Application",
 #                              otherwise the first "Apple Development" identity, else ad-hoc)
 #   YAPPY_NOTARY_PROFILE=…     with --package and a Developer ID identity: notarize and staple the app and
 #                              the .dmg (a keychain profile made once with `xcrun notarytool store-credentials`)
+#   YAPPY_TOOLS=1              include the commands in DeveloperTools.swift (testing only; refused with --package)
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +30,10 @@ for arg in "$@"; do
   esac
 done
 
+if [[ "$PACKAGE" == 1 && -n "${YAPPY_TOOLS:-}" ]]; then
+  echo "error: YAPPY_TOOLS is for testing: other programs could use it to control apps through Yappy" >&2; exit 2
+fi
+
 DEFAULT_MODEL="$REPO/exports/yappy-0.1-beta-coreml"
 MODEL="${YAPPY_MODEL_PATH:-$DEFAULT_MODEL}"
 if [[ ! -d "$MODEL" ]]; then
@@ -36,8 +42,8 @@ if [[ ! -d "$MODEL" ]]; then
 fi
 
 echo "› swift build -c $CONFIG"
-swift build --package-path "$APP_DIR" -c "$CONFIG" --product Yappy
-BIN="$(swift build --package-path "$APP_DIR" -c "$CONFIG" --show-bin-path)/Yappy"
+swift build --disable-keychain --package-path "$APP_DIR" -c "$CONFIG" --product Yappy
+BIN="$(swift build --disable-keychain --package-path "$APP_DIR" -c "$CONFIG" --show-bin-path)/Yappy"
 
 BUNDLE="$APP_DIR/build/Yappy.app"
 echo "› assembling $BUNDLE"
@@ -45,6 +51,15 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp "$BIN" "$BUNDLE/Contents/MacOS/Yappy"
 cp "$APP_DIR/Resources/Info.plist" "$BUNDLE/Contents/Info.plist"
+cp "$REPO/LICENSE" "$REPO/NOTICE" "$BUNDLE/Contents/Resources/"
+# llama.cpp, for Yappy Dive: only the part this Mac's kind of chip runs.
+mkdir -p "$BUNDLE/Contents/Frameworks"
+FRAMEWORK="$BUNDLE/Contents/Frameworks/llama.framework"
+ditto "$(dirname "$BIN")/llama.framework" "$FRAMEWORK"
+lipo "$FRAMEWORK/Versions/A/llama" -thin "$(uname -m)" -output "$FRAMEWORK/Versions/A/llama"
+rm -rf "$FRAMEWORK/Headers" "$FRAMEWORK/Modules" "$FRAMEWORK/Versions/A/Headers" "$FRAMEWORK/Versions/A/Modules"
+GEMMA="${YAPPY_GEMMA_PATH:-$REPO/data/models/gemma-4-e2b.gguf}"
+[[ "$PACKAGE" == 0 && -f "$GEMMA" ]] && plutil -replace YappyGemmaPath -string "$GEMMA" "$BUNDLE/Contents/Info.plist"
 if [[ "$PACKAGE" == 1 && "$WITH_MODEL" == 0 ]]; then
   echo "› no model inside: the app downloads it from models.heyyappy.com on first run"
 elif [[ "$PACKAGE" == 1 ]]; then
@@ -55,6 +70,14 @@ elif [[ "$PACKAGE" == 1 ]]; then
   ditto "$MODEL" "$BUNDLE/Contents/Resources/Models/yappy-0.1-beta-coreml"
 else
   plutil -replace YappyModelPath -string "$MODEL" "$BUNDLE/Contents/Info.plist"
+fi
+
+# The small model that understands "Yappy, …" (train/export_decide.py), when it has been exported.
+DECIDE="$REPO/exports/decide"
+if [[ -d "$DECIDE/Decide.mlmodelc" ]]; then
+  mkdir -p "$BUNDLE/Contents/Resources/Models/decide"
+  ditto "$DECIDE/Decide.mlmodelc" "$BUNDLE/Contents/Resources/Models/decide/Decide.mlmodelc"
+  cp "$DECIDE/decide.json" "$DECIDE/vocab.txt" "$BUNDLE/Contents/Resources/Models/decide/"
 fi
 
 echo "› rendering the app icon"
@@ -83,6 +106,7 @@ else
   IDENTITY="-"
   echo "› signing ad-hoc (no signing identity found)"
 fi
+codesign --force --options runtime $TIMESTAMP --sign "$IDENTITY" "$FRAMEWORK" >/dev/null
 codesign --force --options runtime $TIMESTAMP \
   --entitlements "$APP_DIR/Resources/Yappy.entitlements" --sign "$IDENTITY" "$BUNDLE" >/dev/null
 codesign --verify --strict "$BUNDLE"

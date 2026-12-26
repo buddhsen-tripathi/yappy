@@ -23,7 +23,7 @@ struct ModelSetup: View {
                 PillButton("Download the speech model · \(Self.mb(ModelRelease.current.bytes))", kind: .primary) {
                     state.requestModelDownload()
                 }
-                Text("Once, from heyyappy.com. After that, Yappy never connects to anything.")
+                Text("One download from heyyappy.com. Dictation works offline.")
                     .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.inkSecondary)
             case (.loading, nil):
                 HStack(spacing: Theme.Spacing.s) {

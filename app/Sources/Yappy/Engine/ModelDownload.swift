@@ -56,6 +56,7 @@ enum ModelDownload {
                 .run { progress(base + $0) }
             done += file.bytes
         }
+        try Task.checkCancellation()
         if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
         try fm.moveItem(at: partial, to: target)
         progress(done)
@@ -120,6 +121,7 @@ private final class FileFetch: NSObject, URLSessionDataDelegate, @unchecked Send
         defer { try? reader.close() }
         var total: Int64 = 0
         while let chunk = try reader.read(upToCount: 4 << 20), !chunk.isEmpty {
+            try Task.checkCancellation()
             hasher.update(data: chunk)
             total += Int64(chunk.count)
         }
@@ -150,6 +152,7 @@ private final class FileFetch: NSObject, URLSessionDataDelegate, @unchecked Send
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         do {
+            guard data.count <= expected.bytes - written else { throw ModelDownloadError.checksum(expected.path) }
             try handle?.write(contentsOf: data)
         } catch {
             failure = error

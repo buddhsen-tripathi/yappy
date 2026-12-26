@@ -15,7 +15,15 @@ struct FocusContext: Equatable, Sendable {
     var windowTitle: String?
     var selectedText: String?
     /// The text just before the cursor, usually one character: whether a dictation needs a leading space.
+    var field: ScreenElement?
     var textBeforeCaret: String?
+
+    /// Require exact text and a collapsed caret before deleting a known number of characters.
+    func stillContains(_ inserted: String, in original: ScreenElement?) -> Bool {
+        guard let original, field == original, !inserted.isEmpty, let textBeforeCaret else { return false }
+        return textBeforeCaret.hasSuffix(inserted)
+    }
+
     var characterBeforeCaret: Character? { textBeforeCaret?.last }
     /// The app the snapshot is of, so a later read can check it's still in front.
     var pid: pid_t?
@@ -40,6 +48,7 @@ struct FocusContext: Equatable, Sendable {
     func addingCaret(length: Int = 1) -> FocusContext {
         guard let pid, let focused = Self.readableFocusedElement(pid: pid, bundleID: bundleID) else { return self }
         var context = self
+        context.field = ScreenElement(ax: focused)
         context.textBeforeCaret = focused.textBeforeCaret(length: max(1, length))
         return context
     }
@@ -58,6 +67,7 @@ struct FocusContext: Equatable, Sendable {
             context.windowTitle = window.attribute(kAXTitleAttribute)
         }
         let selected: String? = focused.attribute(kAXSelectedTextAttribute)
+        context.field = ScreenElement(ax: focused)
         context.selectedText = selected.flatMap { $0.isEmpty ? nil : $0 }
         return context
     }
@@ -113,11 +123,13 @@ private extension AXUIElement {
         guard AXUIElementCopyAttributeValue(self, name as CFString, &value) == .success else { return nil }
         return value as? T
     }
+}
 
+extension AXUIElement {
     func textBeforeCaret(length: Int) -> String? {
         guard let rangeValue: AXValue = attribute(kAXSelectedTextRangeAttribute) else { return nil }
         var range = CFRange()
-        guard AXValueGetValue(rangeValue, .cfRange, &range), range.location > 0 else { return nil }
+        guard AXValueGetValue(rangeValue, .cfRange, &range), range.location > 0, range.length == 0 else { return nil }
         let count = min(length, range.location)
         var previous = CFRange(location: range.location - count, length: count)
         guard let query = AXValueCreate(.cfRange, &previous) else { return nil }

@@ -11,6 +11,7 @@ enum CommandKind: String, Sendable, Codable {
     case rewrite  // arg: instruction ("make it formal", ...)
     case custom  // arg: a `CustomCommand` id (app only, not in commands.py)
     case send  // arg: a `SendKey`; from the intent layer, not the router
+    case dive  // arg: the first request, if it came in the same breath; starts Yappy Dive (app only)
     case fix  // arg: "old → new"; a spoken correction to the last dictation (app only)
 
     /// "Yappy, …" requests: answered in the notch, searched or rewritten rather than typed.
@@ -50,7 +51,10 @@ struct CommandRouter: Sendable {
 
     private let custom: [Custom]
 
-    init(customCommands: [CustomCommand] = []) {
+    private let diveEnabled: Bool
+
+    init(customCommands: [CustomCommand] = [], diveEnabled: Bool = false) {
+        self.diveEnabled = diveEnabled
         custom = customCommands
             .filter { $0.isEnabled && $0.action.isComplete && !$0.words.isEmpty }
             .map { Custom(words: $0.words, id: $0.id) }
@@ -141,6 +145,7 @@ struct CommandRouter: Sendable {
         if let id = customHit(words, wholeOnly: true)?.id {
             return ParsedUtterance(text: "", actions: [CommandAction(.custom, id.uuidString)])
         }
+        if strong, diveEnabled, let first = Self.dive(rest) { return ParsedUtterance(text: "", actions: [CommandAction(.dive, first)]) }
         if let (kind, n) = Self.matchVerb(words) {
             switch kind {
             case .pressKey:
@@ -156,6 +161,16 @@ struct CommandRouter: Sendable {
         }
         // "Yappy, what's the address of ...": a question (strong wake word only).
         return strong ? ParsedUtterance(text: "", actions: [CommandAction(.ask, Self.stripEdges(Self.join(rest)))]) : nil
+    }
+
+    /// "Yappy Dive", alone or with the first request after a pause ("Yappy Dive, open Safari"). The speech
+    /// model hears "dive" as "die", "drive" and the like, so alone they all count.
+    private static func dive(_ rest: [Token]) -> String? {
+        guard let first = rest.first, DiveWords.names.contains(first.w) else { return nil }
+        let after = Array(rest.dropFirst())
+        if after.isEmpty || ["in", "mode", "please", "now"].contains(after[0].w) && after.count == 1 { return "" }
+        guard first.w == "dive", first.raw.last.map({ ",.!:;".contains($0) }) == true else { return nil }
+        return stripEdges(join(after))
     }
 
     /// A verb at the start of `words` (already cleaned): (kind, number of words).

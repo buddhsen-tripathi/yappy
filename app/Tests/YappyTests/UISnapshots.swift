@@ -80,7 +80,7 @@ struct UISnapshots {
             window.appearance = NSAppearance(named: appearance)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.6))  // let SwiftUI settle and animations finish
+            RunLoop.main.run(until: Date().addingTimeInterval(name.hasPrefix("dive-overlay") ? 1.4 : 0.6))  // let SwiftUI settle and animations finish
             let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
             try #require(rep.representation(using: .png, properties: [:])).write(to: out.appending(path: "\(name)-\(mode).png"))
@@ -195,6 +195,70 @@ struct UISnapshots {
                     w.state.liveText = text
                 }
             })
+        }
+    }
+
+    /// Yappy Dive in the notch, at each moment.
+    @Test func diveIsland() throws {
+        let cases: [(String, Dive)] = [
+            ("listening", Dive()),
+            ("hearing", Dive(step: .hearing, heard: "Switch to list view and sort by")),
+            ("working", Dive(step: .working, heard: "switch to list view", note: "View › as List")),
+            ("asking", Dive(step: .asking, heard: "empty the trash", question: "Finder › Empty Trash…?")),
+            ("done", Dive(note: "View › as List")),
+            ("problem", Dive(note: "I can't find that in Finder", isProblem: true)),
+        ]
+        let notch = NotchMetrics(width: 186, height: 32)
+        for (name, dive) in cases {
+            try shoot("dive-\(name)", size: NSSize(width: 460, height: 130), { w in
+                let layout = NotchLayout()
+                layout.notch = notch
+                return ZStack(alignment: .top) {
+                    VStack(spacing: 0) {
+                        Color(white: 0.82).frame(height: notch.height)
+                        Color(white: 0.55)
+                    }
+                    NotchIslandView(state: w.state, store: w.store, layout: layout)
+                }
+            }, setup: { w in
+                _ = w.state.transition(to: .diving)
+                w.state.dive = dive
+            })
+        }
+    }
+
+    /// What Dive draws: a circled control with its note, one in the menu bar, and the cursor.
+    @Test func diveOverlay() throws {
+        try shoot("dive-overlay", size: NSSize(width: 760, height: 420)) { _ in
+            let canvas = DiveCanvas()
+            canvas.marks = [.init(frame: CGRect(x: 150, y: 4, width: 44, height: 24), note: "View › Show Path Bar  ⌥⌘P"),
+                            .init(frame: CGRect(x: 520, y: 330, width: 162, height: 28), note: "Appearance, in Sidebar")]
+            canvas.cursor = CGPoint(x: 400, y: 200)
+            canvas.isWorking = true
+            return ZStack(alignment: .topLeading) {
+                Color(nsColor: .windowBackgroundColor)
+                Text("View").position(x: 172, y: 16)
+                Text("Appearance").position(x: 601, y: 344)
+                DiveOverlayView(canvas: canvas, origin: .zero)
+            }
+        }
+    }
+
+    /// The ring on a menu title and on a control in a window, over light and dark.
+    @Test func pointerRing() throws {
+        let menu = CGSize(width: 44, height: 24), row = CGSize(width: 162, height: 28)
+        try shoot("pointer-ring", size: NSSize(width: 460, height: 160)) { _ in
+            HStack(spacing: 40) {
+                ForEach(Array([("View", menu), ("Appearance", row)].enumerated()), id: \.offset) { _, control in
+                    ZStack {
+                        Text(control.0).font(.system(size: 13, weight: .medium))
+                        PointerRing().frame(width: control.1.width + 2 * PointerRingController.margin,
+                                            height: control.1.height + 2 * PointerRingController.margin)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 }

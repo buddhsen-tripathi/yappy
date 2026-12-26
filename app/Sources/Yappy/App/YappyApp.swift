@@ -19,12 +19,17 @@ struct YappyApp: App {
                 exit(1)
             }
         }
+        #if YAPPY_TOOLS
+        MainActor.assumeIsolated { DeveloperTools.runAtLaunch() }
+        #endif
     }
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarPopover(state: delegate.state, store: delegate.store, navigation: delegate.navigation,
-                           history: delegate.history)
+                           history: delegate.history) {
+                delegate.state.phase == .diving ? delegate.controller.dive.end() : delegate.controller.startDive()
+            }
         } label: {
             MenuBarIcon(phase: delegate.state.phase, navigation: delegate.navigation)
         }
@@ -60,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var history = HistoryController(state: state, clips: clips, learner: learner)
     private var pill: FloatingPillController?
     private var notch: NotchIslandController?
+    private var ring: PointerRingController?
+    private var overlay: DiveOverlayController?
     private var updates: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,8 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = AppIcon.render()
         }
         NSApp.appearance = store.prefs.theme.appearance
+        #if YAPPY_TOOLS
+        if DeveloperTools.replacesApp(controller, state) { return }
+        #endif
         pill = FloatingPillController(state: state, store: store) { [weak self] in self?.controller.pillClicked() }
         notch = NotchIslandController(state: state, store: store) { [weak self] in self?.controller.pillClicked() }
+        ring = PointerRingController(state: state) { [weak self] in self?.controller.dismissAnswer() }
+        overlay = DiveOverlayController(canvas: controller.dive.canvas)
+        #if YAPPY_TOOLS
+        if DeveloperTools.rehearsesInFront(controller, state) { return }
+        #endif
         controller.start()
         updates = Task { [state, store] in
             while !Task.isCancelled {
@@ -86,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.shutdown()
         store.save()
         stats.save()
+        Gemma.finishBeforeExit()
     }
 
     /// Opening Yappy again (Finder, Spotlight, `open`) shows its window.
@@ -127,6 +143,7 @@ private struct MenuBarIcon: View {
         switch phase {
         case .listening: "waveform.circle.fill"
         case .transcribing: "ellipsis.circle"
+        case .diving: "waveform.circle.fill"
         case .error: "exclamationmark.circle"
         default: nil
         }

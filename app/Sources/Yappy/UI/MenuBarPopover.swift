@@ -8,7 +8,9 @@ struct MenuBarPopover: View {
     @Bindable var store: PreferencesStore
     let navigation: Navigation
     let history: HistoryController
+    var toggleDive: () -> Void = {}
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
@@ -22,9 +24,13 @@ struct MenuBarPopover: View {
             PermissionsSection()
             HistorySection(items: Array(state.history.prefix(5)), history: history)
             Rectangle().fill(Theme.Palette.hairline).frame(height: 1)
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.s) {
                 PillButton("Open Yappy", kind: .primary) { open(.home) }
-                Spacer()
+                // Out of the way first: Yappy Dive works in the app behind this window.
+                if store.prefs.diveEnabled {
+                    PillButton(state.phase == .diving ? "End Dive" : "Yappy Dive") { dismiss(); toggleDive() }
+                }
+                Spacer(minLength: 0)
                 FooterLink("Settings…") { openSettings() }
                     .keyboardShortcut(",")
                 FooterLink("Quit") { NSApp.terminate(nil) }
@@ -71,6 +77,8 @@ private struct FooterLink: View {
     var body: some View {
         Button(title, action: action)
             .buttonStyle(.plain)
+            .lineLimit(1)
+            .fixedSize()
             .font(Theme.Typography.caption)
             .foregroundStyle(hovering ? Theme.Palette.ink : Theme.Palette.inkSecondary)
             .onHover { hovering = $0 }
@@ -212,6 +220,7 @@ private struct StatusDot: View {
         switch (phase, model) {
         case (.listening, _): ("Listening", Theme.Palette.live)
         case (.transcribing, _): ("Transcribing", Theme.Palette.coral)
+        case (.diving, _): ("Yappy Dive", Theme.Palette.live)
         case (.error, _): ("Error", Theme.Palette.warning)
         case (_, .loading): ("Loading", Theme.Palette.warning)
         case (_, .missing): ("No model", Theme.Palette.warning)

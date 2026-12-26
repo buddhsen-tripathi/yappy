@@ -53,6 +53,57 @@ enum LocalModel {
         return nil
     }
 
+    /// Whether a "Yappy, …" request right after a dictation asks to change it ("Yappy, change
+    /// Wednesday to Friday"), and if so which words. Only a suggestion, checked like `fix`.
+    static func change(previous: String, request: String) async -> (old: String, new: String)? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.change)
+            let prompt = "Text the user just dictated: \(previous)\nRequest: \(request)"
+            guard let change = try? await session.respond(to: prompt, generating: Change.self,
+                                                          options: GenerationOptions(sampling: .greedy)).content,
+                  change.changesText else { return nil }
+            return (change.old, change.new)
+        }
+        #endif
+        return nil
+    }
+
+    /// What a question needs before it can be answered.
+    enum Inquiry: Equatable, Sendable {
+        /// Something in the app in front: what its button, command or setting might be called, likeliest first.
+        case control(names: [String])
+        case other
+    }
+
+    /// Whether a question is about finding or doing something in the app in front ("where's the path
+    /// bar?", "how do I export this?"), which Yappy can point at.
+    static func inquire(_ question: String, app: String) async -> Inquiry {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.inquire)
+            guard let sorted = try? await session.respond(to: "App they're using: \(app)\nQuestion: \(question)", generating: SortedQuestion.self,
+                                                          options: GenerationOptions(sampling: .greedy)).content,
+                  sorted.isAboutTheApp, !sorted.controlNames.isEmpty else { return .other }
+            return .control(names: sorted.controlNames)
+        }
+        #endif
+        return .other
+    }
+
+    /// Whether answering a question needs facts that change and have to be looked up now (rates, prices,
+    /// weather, news), which the on-device model doesn't have.
+    static func needsLookup(_ question: String) async -> Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable {
+            let session = LanguageModelSession(instructions: Prompts.lookup)
+            return (try? await session.respond(to: "Question: \(question)", generating: Lookup.self,
+                                               options: GenerationOptions(sampling: .greedy)).content.needsCurrentInfo) ?? false
+        }
+        #endif
+        return false
+    }
+
     /// What a "Yappy, …" request asks for: something to do on the Mac, or an answer. Only a proposal:
     /// `MacAction.validated` checks it against the request before anything runs.
     static func plan(_ request: String) async -> MacAction.Draft? {
@@ -69,9 +120,36 @@ enum LocalModel {
         return nil
     }
 
+    /// Which of these controls does what the user asked about: one of `choices` word for word, or nil
+    /// when none does. The model can only answer with one of them, so it never makes a control up. It
+    /// says what the user wants first: choosing straight away got 74% right, this way 82%.
+    static func pick(_ request: String, app: String, from choices: [String]) async -> String? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), isAvailable, !choices.isEmpty {
+            let none = "None of these"
+            let answer = DynamicGenerationSchema(name: "Choice", properties: [
+                .init(name: "wants", description: "What the user wants to happen, in at most six words",
+                      schema: DynamicGenerationSchema(type: String.self)),
+                .init(name: "control", description: "The control that does it",
+                      schema: DynamicGenerationSchema(name: "Control", anyOf: choices + [none])),
+            ])
+            guard let schema = try? GenerationSchema(root: answer, dependencies: []) else { return nil }
+            let session = LanguageModelSession(instructions: Prompts.pick)
+            let prompt = "App: \(app)\nControls:\n\((choices + [none]).joined(separator: "\n"))\n\nThe user asks: \(request)"
+            guard let picked = try? await session.respond(to: prompt, schema: schema,
+                                                          options: GenerationOptions(sampling: .greedy)).content
+                .value(String.self, forProperty: "control")
+            else { return nil }
+            return picked == none ? nil : picked
+        }
+        #endif
+        return nil
+    }
+
     /// A short answer, streamed: each element is the answer so far.
     static func answer(_ question: String, context: String?) -> AsyncThrowingStream<String, Error> {
-        stream(context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question, instructions: Prompts.answer)
+        stream(context.map { "\(question)\n\nWhat's on the user's screen: \($0)" } ?? question, instructions: Prompts.answer,
+               calculator: true)
     }
 
     /// A short answer to a web search from its results only, streamed.
@@ -80,13 +158,14 @@ enum LocalModel {
         return stream("Search: \(query)\n\nResults:\n" + listed.joined(separator: "\n"), instructions: Prompts.search)
     }
 
-    private static func stream(_ prompt: String, instructions: String) -> AsyncThrowingStream<String, Error> {
+    private static func stream(_ prompt: String, instructions: String, calculator: Bool = false) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             #if canImport(FoundationModels)
             if #available(macOS 26.0, *), isAvailable {
                 let task = Task {
                     do {
-                        let session = LanguageModelSession(instructions: instructions)
+                        let session = calculator ? LanguageModelSession(tools: [CalculatorTool()], instructions: instructions)
+                                                 : LanguageModelSession(instructions: instructions)
                         for try await snapshot in session.streamResponse(to: prompt) {
                             continuation.yield(snapshot.content)
                         }
@@ -124,7 +203,8 @@ enum LocalModel {
             """
         static let answer = """
             You answer questions asked out loud, in at most three short sentences of plain text. No lists, no \
-            markdown, no preamble.
+            markdown, no preamble. Write every number in digits, never in words. For any arithmetic, use the calculate tool and give \
+            its result; never work it out yourself.
             """
         static let search = """
             You answer a web search from its results, in at most three short sentences of plain text. Use only \
@@ -154,6 +234,32 @@ enum LocalModel {
             the email is about, in a few words. Otherwise empty.
             minutes: for timer, its length in minutes. Otherwise 0.
             """
+        static let pick = """
+            The user asks where something is, or how to do something, in the Mac app they're using. You get \
+            controls from that app. Say what they want to happen, then choose the control that does it, even if \
+            it's called something else ("get back the tab I closed" is "Reopen Closed Tab"). A setting can be \
+            inside a section with a broader name ("mouse speed" is in "Mouse"). If nothing there does it, answer \
+            "None of these".
+            """
+        static let change = """
+            The user dictated some text, then spoke a request to the assistant. Decide whether the request \
+            asks to change words in that text ("change Wednesday to Friday", "can you make that Thursday", \
+            "it should say Mariam"). A question, or a request to do something else ("pause the music", \
+            "what's 15% of 240"), doesn't change the text.
+            """
+        static let inquire = """
+            The user asked a question out loud while using an app on their Mac. Decide whether they want to find \
+            or do something in that app: where a button, setting or command is, or how to do something the app \
+            could do ("where's the path bar?", "how do I export this as a PDF?", "where do I turn on dark mode?"). \
+            Questions about the world, facts, sums, coding, wording, or other apps are not about the app.
+            controlNames: if it is about the app, what that button, menu command or setting is usually called, as \
+            the app would write it: "get back the tab I closed" is "Reopen Closed Tab"; "make a zip" is "Compress".
+            """
+        static let lookup = """
+            Decide whether answering the question needs facts that change and must be looked up now: prices, \
+            exchange rates, weather, news, sports scores, stock prices, opening hours, today's events. General \
+            knowledge, how-to questions, definitions and arithmetic don't.
+            """
         static let rewrite = """
             Rewrite the text as the instruction asks. Keep its meaning and the speaker's voice, and don't add \
             details it doesn't have. Reply with the rewritten text only, no quotes or preamble.
@@ -174,6 +280,34 @@ struct Fix {
     var old: String
     @Guide(description: "What replaces them")
     var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct Change {
+    // Generated first, so the words are only picked when the request is a change.
+    @Guide(description: "True only if the request asks to change words in the dictated text")
+    var changesText: Bool
+    @Guide(description: "The exact words from the dictated text that change, copied character for character; empty if none")
+    var old: String
+    @Guide(description: "What replaces them; empty if none")
+    var new: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct SortedQuestion {
+    @Guide(description: "True if they want to find or do something in the app they're using")
+    var isAboutTheApp: Bool
+    @Guide(description: "Three to five short names the control could have, likeliest first; empty if it isn't about the app", .maximumCount(5))
+    var controlNames: [String]
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct Lookup {
+    @Guide(description: "True if the answer depends on current information that must be looked up now")
+    var needsCurrentInfo: Bool
 }
 
 @available(macOS 26.0, *)

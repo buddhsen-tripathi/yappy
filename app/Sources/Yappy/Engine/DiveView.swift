@@ -21,13 +21,15 @@ struct DiveWorld: Equatable, Sendable, Codable {
     }
 }
 
-/// A screen the way someone would describe it over the phone: which areas it has, what's in each, row by row, with
-/// a number on everything that can be used. It comes only from where things are, so it works the same in every app.
+/// A screen the way someone would describe it over the phone: which areas it has, and what's in each, row by row.
+/// Everything that can be used has a name of its own. There are no numbers to pick from: Gemma took "row 9", or the
+/// 12 of "12 times 12", for one of them. It comes only from where things are, so it works the same in every app.
 struct DiveView: Sendable {
     struct Entry: Equatable, Sendable { let name: String, index: Int }
 
-    /// Entry 0 is number 1 in the text.
     private(set) var entries: [Entry] = []
+    /// How many things have the same name, and how many of those have been named so far.
+    private var often: [String: Int] = [:], named: [String: Int] = [:]
     private(set) var text = ""
     let screen: ScreenSnapshot
 
@@ -41,6 +43,7 @@ struct DiveView: Sendable {
             let item = screen.items[$0]
             return !item.isMenu && item.isEnabled && !item.name.isEmpty && kept?.contains($0) != false
         }
+        often = Dictionary(grouping: (usable + commands).map { Self.name(screen.items[$0]) }, by: \.self).mapValues(\.count)
         var lines = ["App in front: \(screen.app)"]
         if let window = screen.window, !window.isEmpty { lines.append("Window: \(Self.quotable(window))") }
         let hasPage = usable.contains { screen.items[$0].isOnPage == true }
@@ -49,14 +52,43 @@ struct DiveView: Sendable {
         let names = Set(entries.map(\.name)), texts = (screen.texts ?? []).map(Self.quotable).filter { !names.contains($0) && !$0.isEmpty }
         if !texts.isEmpty { lines.append("It says: " + texts.prefix(8).map { "\"\($0)\"" }.joined(separator: ", ")) }
         if !commands.isEmpty {
-            lines.append("In its menus: " + commands.map { "\(number(Self.quotable(screen.items[$0].trail), $0)) \"\(Self.quotable(screen.items[$0].trail))\"" }.joined(separator: " | "))
+            lines.append("In its menus: " + commands.map { "\"\(label($0))\"" }.joined(separator: " | "))
         }
         text = lines.joined(separator: "\n")
     }
 
-    private mutating func number(_ name: String, _ index: Int) -> Int {
-        entries.append(Entry(name: name, index: index))
-        return entries.count
+    private static func word(_ kind: ScreenItem.Kind) -> String { kind == .toggle ? "switch" : kind.word }
+    /// Every word that can stand before a name.
+    static let kinds = ScreenItem.Kind.allCases.map(word)
+
+    private static func name(_ item: ScreenItem) -> String { quotable(item.isMenu ? item.trail : item.name) }
+
+    /// What it's called here. Things with the same name are counted: "Delete #1", "Delete #2".
+    private mutating func label(_ index: Int) -> String {
+        let name = Self.name(screen.items[index])
+        var label = name
+        if often[name, default: 0] > 1 {
+            repeat {
+                named[name, default: 0] += 1
+                label = "\(name) #\(named[name, default: 0])"
+            } while often[label] != nil
+        }
+        entries.append(Entry(name: label, index: index))
+        return label
+    }
+
+    // MARK: Finding things
+
+    /// What someone means by a name: exactly that, in other capitals, or the last part of a menu command's.
+    func entry(called name: String, among kinds: [ScreenItem.Kind] = ScreenItem.Kind.allCases) -> Entry? {
+        let small = name.lowercased(), some = entries.filter { kinds.contains(screen.items[$0.index].kind) }
+        return some.first { $0.name == name } ?? some.first { $0.name.lowercased() == small } ?? some.first { $0.name.lowercased().hasSuffix("› " + small) }
+    }
+
+    /// Names that have this one in them.
+    func names(near name: String, among kinds: [ScreenItem.Kind]) -> [String] {
+        let small = name.lowercased()
+        return Array(entries.lazy.filter { kinds.contains(screen.items[$0.index].kind) }.map(\.name).filter { $0.lowercased().contains(small) }.prefix(3))
     }
 
     // MARK: Areas
@@ -86,8 +118,8 @@ struct DiveView: Sendable {
     }
 
     private mutating func describe(_ index: Int) -> String {
-        let item = screen.items[index], name = Self.quotable(item.name)
-        return "\(number(name, index)) \(item.kind == .toggle ? "switch" : item.kind.word) \"\(name)\"" + (item.state.map { " (\(Self.quotable($0)))" } ?? "")
+        let item = screen.items[index]
+        return "\(Self.word(item.kind)) \"\(label(index))\"" + (item.state.map { " (\(Self.quotable($0)))" } ?? "")
     }
 
     /// Splits at the widest empty bands, as the eye does, but never through a grid: its rows are what people count.

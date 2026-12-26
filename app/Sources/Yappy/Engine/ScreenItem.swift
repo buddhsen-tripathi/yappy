@@ -3,7 +3,7 @@ import Foundation
 
 /// One control in the app in front: a button in its window or a command in its menus.
 struct ScreenItem: Equatable, Sendable, Codable {
-    enum Kind: String, Sendable, Codable {
+    enum Kind: String, Sendable, Codable, CaseIterable {
         case button, checkbox, toggle, radio, popup, menuButton, field, slider, link, tab, row, disclosure, menu, menuItem
 
         /// What it's called in the list the model reads.

@@ -52,6 +52,8 @@ final class DiveController {
     static let answerLimit: Duration = .seconds(12)
     /// The most it does for one request: past this it has lost its way.
     static let acts = 8
+    /// It gives up at this many things that aren't there.
+    static let misses = 3
     /// How long Gemma stays in memory after Dive ends, in case it's started again.
     static let memoryLimit: Duration = .seconds(120)
 
@@ -269,6 +271,7 @@ final class DiveController {
         let whole = unfinished.isEmpty ? request : "\(unfinished) \(request)"
         unfinished = ""
         var seen = try await look(), task = DiveMind.Errand(said: whole, earlier: earlier), note = "", last: [String]?
+        var missing: DiveMind.Missing?, tried = Set<String>()
         let app = seen.snapshot.app
         defer {
             reading = nil
@@ -289,23 +292,33 @@ final class DiveController {
             }
             switch answer.step {
             case .done: return note.isEmpty ? "Already done" : note
-            case .nothing: return ""
+            case .nothing:
+                if let missing { throw Trouble(message: missing.message) }
+                return ""
             case .wait:
                 unfinished = whole
                 return "Go on"
             case .cannot:
-                throw Trouble(message: seen.trouble ?? (note.isEmpty ? "I can't do that in \(seen.snapshot.app)" : "I couldn't finish that"))
+                throw Trouble(message: seen.trouble ?? missing?.message ?? (note.isEmpty ? "I can't do that in \(seen.snapshot.app)" : "I couldn't finish that"))
+            case .missing(let it):
+                // Told so, it looks again: often something else has to be opened first.
+                guard tried.insert(it.action).inserted, tried.count < Self.misses else { throw Trouble(message: it.message) }
+                (missing, task.missing) = (it, it.told)
             case .act(let act, let text):
-                // The same again on a screen that didn't move does nothing, and nothing is written or opened twice.
-                let isAgain = task.done.contains(text) && (last == seen.names || ["type", "open", "website", "search"].contains { text.hasPrefix($0) })
+                // The same again on a screen that didn't move does nothing, nothing is written or opened twice, and
+                // a switch pressed twice is back where it was.
+                let isAgain = task.done.contains(text) && (last == seen.shows || act.isUndoneByRepeating(on: seen.snapshot) || ["type", "open", "website", "search"].contains { text.hasPrefix($0) })
                 guard !isAgain, task.done.count < Self.acts else { throw Trouble(message: "I tried, but I'm not sure that worked") }
-                last = seen.names
+                last = seen.shows
                 note = try await perform(act, in: seen)
                 task.done.append(text)
                 try Task.checkCancellation()
                 // Pointing at something changes nothing to look at.
                 if case .show = act { return note }
+                let before = seen.snapshot
                 seen = try await settle(after: seen)
+                task.changed = DiveMind.change(after: text, from: before, to: seen.snapshot)
+                (missing, task.missing) = (nil, nil)
             }
         }
     }
@@ -703,8 +716,10 @@ final class DiveController {
         /// Why nothing could be seen, when nothing could.
         var trouble: String?
 
-        /// What's on it, for telling whether it has changed.
+        /// What can be used on it, for telling whether it has settled.
         var names: [String] { [snapshot.app, snapshot.window ?? ""] + snapshot.items.filter { !$0.isMenu }.map { $0.trail + ($0.state ?? "") } }
+        /// Everything on it, for telling whether an action did something. A clock in it never settles.
+        var shows: [String] { names + (snapshot.texts ?? []) }
     }
 
     #if YAPPY_TOOLS
@@ -749,7 +764,7 @@ final class DiveController {
         }
         var now = try await again()
         while ContinuousClock.now - started < .seconds(3) {
-            let hasChanged = now.names != before.names
+            let hasChanged = now.shows != before.shows
             if !hasChanged, ContinuousClock.now - started > .milliseconds(1200) { break }
             let next = try await again()
             if hasChanged, next.names == now.names { return next }

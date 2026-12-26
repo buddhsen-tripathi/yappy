@@ -190,17 +190,18 @@ ScreenReader ─▶ DiveView (the screen as text) ─▶ DiveMind (Gemma) ─▶
       └──────────────────────────── until "done" ──────────────────────────────────────────┘
 ```
 
-- `DiveView` describes the screen area by area and row by row, with a number on everything that can be used. It
+- `DiveView` describes the screen area by area and row by row, calling everything that can be used by its name. It
   uses only where things are, so it works the same in every app.
 - `DiveMind` holds the instructions and the list of actions. Gemma writes the goal, what the screen shows of it, and
-  the action. A grammar allows only controls, apps and displays that are there.
+  the action, in a form a grammar keeps to. After each action it's told what changed on the screen. When it names
+  something that isn't there, nothing else is pressed instead: it's told so, and looks again.
 - `DiveExamples` are worked examples on made-up screens. Without them Gemma doesn't stop when it's done.
 - `DiveWords` are the few fixed words: stop, yes, no, what's risky and what's private. Risky controls are asked about
   first, and nothing is typed into password or card fields.
 - `Keypad` turns a sum into the buttons of the calculator on screen.
 - `DiveOverlay` draws its cursor and the marks it leaves.
 
-On our 62 simulated tasks it gets 38 done, and says "done" on 11 that aren't. A look takes about a second on an M4.
+On our 62 simulated tasks it gets 40 done, and says "done" on 11 that aren't. A look takes about a second on an M4.
 
 Not built yet:
 - downloading Dive's models in the app

@@ -14,6 +14,11 @@ struct DiveMind: Sendable {
         case open(AppEntry), quit(AppEntry), folder(Deed.Folder)
         case website(String, in: AppEntry?), search(String, in: AppEntry?)
         case window(Place), mac(Deed), volume(Int), timer(Int)
+
+        /// Switches and checkboxes: doing it twice is not doing it.
+        func isUndoneByRepeating(on screen: ScreenSnapshot) -> Bool {
+            if case .press(let index) = self { [.toggle, .checkbox].contains(screen.items[index].kind) } else { false }
+        }
     }
 
     enum Key: String, CaseIterable, Sendable { case enter = "return", escape, space, tab, delete }
@@ -21,13 +26,29 @@ struct DiveMind: Sendable {
     enum Place: Equatable, Sendable { case display(Int), beside(String), left, right, full, middle, minimized, closed }
 
     enum Step: Equatable, Sendable {
-        /// `text` is the action with names instead of numbers, for remembering what was done.
+        /// `text` is the action as it's remembered, with the full name of what it was done to.
         case act(Act, text: String)
         case done, cannot
+        /// It named something that isn't there.
+        case missing(Missing)
         /// They weren't talking to the Mac.
         case nothing
         /// They stopped halfway through a sentence.
         case wait
+    }
+
+    /// Something it wanted to use that isn't there. Nothing else is used in its place.
+    struct Missing: Equatable, Sendable {
+        /// `kind` is what it has to be for this action, when that matters: "text field ".
+        let action: String, name: String
+        var isApp = false, kind = "", near: [String] = []
+
+        /// What Gemma is told, before it looks again.
+        var told: String {
+            "You tried \(action), but there is no \(kind)\"\(name)\" on this \(isApp ? "Mac" : "screen")."
+                + (near.isEmpty ? "" : " There is " + near.map { "\"\($0)\"" }.joined(separator: ", ") + ".")
+        }
+        var message: String { isApp ? "There's no \(name) on this Mac" : "I can't find “\(name)” here" }
     }
 
     struct Answer: Equatable, Sendable { let goal: String, seen: String, step: Step }
@@ -39,6 +60,10 @@ struct DiveMind: Sendable {
     struct Errand: Equatable, Sendable {
         let said: String
         var goal: String?, done: [String] = [], earlier: [Earlier] = []
+        /// What the last action did to the screen.
+        var changed: String?
+        /// What it was told about something that isn't there.
+        var missing: String?
     }
 
     let gemma: Gemma
@@ -57,22 +82,22 @@ struct DiveMind: Sendable {
 
     private var instructions: String {
         """
-        You work a Mac for someone who is talking to it. You are shown their screen, area by area and row by row, with a number \
-        on everything that can be used. Do what they want one action at a time: after each action you are shown the screen again, \
+        You work a Mac for someone who is talking to it. You are shown their screen, area by area and row by row, with the name \
+        of everything that can be used. Do what they want one action at a time: after each action you are shown the screen again, \
         until it's done.
 
         Answer in three lines.
         Goal: what they want, in plain words.
-        Screen: what the screen shows of that now, and which numbered thing matters.
+        Screen: what the screen shows of that now, and which thing there matters.
         Action: the next action.
 
         The actions, as they are written:
-        click 12
-        type "hello there" into 3
-        type "hello there" into 3 then return - to submit it
+        click "New Note"
+        type "hello there" into "Title"
+        type "hello there" into "Search" then return - to submit it
         type "sqrt(2)+3^4=" - a whole sum, on a calculator
-        clear 3 - empties a text field
-        set 5 to "80%" - a slider or a pop-up menu
+        clear "Search" - empties a text field
+        set "Speed" to "80%" - a slider or a pop-up menu
         press "escape" - or "return", "space", "tab", "delete"
         scroll down - or up
         open "Podcasts" - or quit "Podcasts"
@@ -85,7 +110,7 @@ struct DiveMind: Sendable {
         mac "sound louder" - or "\(Deed.all.map(\.says).filter { $0 != Deed.volumeUp.says }.joined(separator: "\", \""))"
         volume 70
         timer 30
-        show 4 - only when they ask where something is
+        show "Share" - only when they ask where something is
         done - what they want has been done
         cannot - no action here can do it
         nothing - they are not asking the Mac for anything
@@ -126,12 +151,41 @@ struct DiveMind: Sendable {
             parts.append("Earlier, and finished:\n" + errand.earlier.map { "\"\(DiveView.oneLine($0.said))\" in \($0.app): \($0.done.joined(separator: "; "))" }.joined(separator: "\n"))
         }
         parts.append("They said: \"\(DiveView.oneLine(errand.said))\"")
-        if !errand.done.isEmpty { parts.append(done(errand.done)) }
+        if !errand.done.isEmpty { parts.append(done(errand.done, changed: errand.changed)) }
+        if let missing = errand.missing { parts.append(missing) }
         return parts.joined(separator: "\n\n")
     }
 
-    /// Asking whether anything is left keeps it from doing the same thing twice.
-    static func done(_ actions: [String]) -> String { "You have already done: \(actions.joined(separator: "; ")). Is anything left?" }
+    /// Asking whether anything is left, and saying what the last action did, keep it from doing the same thing twice.
+    static func done(_ actions: [String], changed: String?) -> String {
+        "You have already done: \(actions.joined(separator: "; ")). " + (changed.map { "After the last one, \($0). " } ?? "") + "Is anything left?"
+    }
+
+    /// What an action did to the screen, in words. Nil when it did something that doesn't show there.
+    static func change(after action: String, from old: ScreenSnapshot, to new: ScreenSnapshot) -> String? {
+        guard old.app == new.app else { return "\(new.app) is in front" }
+        func usable(_ screen: ScreenSnapshot) -> [(key: String, item: ScreenItem)] {
+            screen.items.filter { !$0.isMenu && !$0.name.isEmpty }.map { ($0.kind.word + $0.trail, $0) }
+        }
+        func list(_ names: [String]) -> String {
+            names.prefix(3).map { "\"\(DiveView.quotable($0))\"" }.joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        }
+        let before = usable(old), after = usable(new)
+        let was = Dictionary(before.map { ($0.key, $0.item) }, uniquingKeysWith: { a, _ in a }), still = Set(after.map(\.key))
+        var found: [String] = []
+        if let window = new.window, !window.isEmpty, window != old.window { found.append("the window is \"\(DiveView.quotable(window))\"") }
+        found += after.compactMap { key, item in
+            guard let earlier = was[key], let state = item.state, state != earlier.state else { return nil }
+            return "\"\(DiveView.quotable(item.name))\" is \(DiveView.quotable(state))" + (earlier.state.map { ", not \(DiveView.quotable($0))" } ?? "")
+        }.prefix(4)
+        let says = (new.texts ?? []).filter { old.texts?.contains($0) != true }
+        if !says.isEmpty { found.append("it says \(list(says))") }
+        let came = after.filter { was[$0.key] == nil }.map(\.item.name), went = before.filter { !still.contains($0.key) }.map(\.item.name)
+        if !came.isEmpty { found.append("there is now \(list(came))") }
+        if !went.isEmpty { found.append("\(list(went)) went away") }
+        guard found.isEmpty else { return found.joined(separator: ", ") }
+        return ["click", "set", "scroll"].contains { action.hasPrefix("\($0) ") } ? "nothing on the screen looks different" : nil
+    }
 
     /// Reads a screen before the request is known, so the answer comes sooner.
     func read(_ screen: ScreenSnapshot, in world: DiveWorld) async throws {
@@ -145,16 +199,17 @@ struct DiveMind: Sendable {
         let view = try await view(screen, for: errand.said)
         let wrote = Written()
         try await gemma.write(opening + [.init(role: .user, text: Self.question(view, world, errand))],
-                              grammar: form.grammar(view, world, isFirst: errand.done.isEmpty), limit: 200) { wrote.lines.append($0) }
+                              grammar: form.grammar(world, front: screen.app, isFirst: errand.done.isEmpty), limit: 200) { wrote.lines.append($0) }
         func line(_ name: String) -> String { wrote.lines.first { $0.hasPrefix(name) }.map { String($0.dropFirst(name.count)) } ?? "" }
         guard let step = form.read(line("Action: "), view, said: errand.said) else { throw Gemma.Failure.stopped }
-        return Answer(goal: errand.goal ?? line("Goal: "), seen: line("Screen: "), step: step)
+        // Asked whether anything is left, "nothing" means that it's done.
+        return Answer(goal: errand.goal ?? line("Goal: "), seen: line("Screen: "), step: step == .nothing && !errand.done.isEmpty ? .done : step)
     }
 
     /// Set and read one after the other, inside a single call to Gemma.
     private final class Written: @unchecked Sendable { var lines: [String] = [] }
 
-    /// How actions are written, and what they mean when read back.
+    /// The form actions are written in, and what they mean when read back.
     struct Form: Sendable {
         let apps: [AppEntry], browsers: [AppEntry]
 
@@ -164,25 +219,23 @@ struct DiveMind: Sendable {
             browsers = self.apps.filter { ScreenReader.opensLinks($0.url) }
         }
 
-        /// What can be written: only numbers, apps and displays that are there.
-        func grammar(_ view: DiveView, _ world: DiveWorld, isFirst: Bool) -> String {
+        /// Every action can be written, and with any name: whether that's there is for `read` to tell. Held to what's
+        /// there, Gemma writes the nearest thing instead, and quits Music when asked to quit Spotify.
+        func grammar(_ world: DiveWorld, front: String, isFirst: Bool) -> String {
             func any(_ words: [String]) -> String { words.map { Self.literal($0) }.joined(separator: " | ") }
-            func numbers(_ isWanted: (ScreenItem) -> Bool) -> [String] { view.entries.indices.filter { isWanted(view.screen.items[view.entries[$0].index]) }.map { "\($0 + 1)" } }
-            let all = numbers { _ in true }, fields = numbers { $0.kind == .field }, sets = numbers { [.slider, .popup].contains($0.kind) }
-            var acts = [#""type \"" words "\"" return?"#, #""press \"" key "\"""#, #""scroll down""#, #""scroll up""#, #""open \"" app "\"""#, #""quit \"" app "\"""#,
-                        #""open folder \"" folder "\"""#, #""website \"" [a-z0-9./-]{3,60} "\"" browser?"#, #""search web \"" words "\"" browser?"#,
-                        #""window " place"#, #""mac \"" deed "\"""#, #""volume " [0-9]{1,3}"#, #""timer " [0-9]{1,3}"#, #""done""#, #""cannot""#]
-            if isFirst { acts += [#""nothing""#, #""wait""#] }
-            var rules = ["return ::= \" then return\"", "words ::= [^\"\\n]{1,300}", "key ::= " + any(Key.allCases.map(\.rawValue)), "app ::= " + any(apps.map { DiveView.quotable($0.name) }),
-                         "folder ::= " + any(Deed.Folder.allCases.map { $0.rawValue.capitalized }), "deed ::= " + any(Deed.all.map(\.says)),
-                         #"browser ::= " in \"" ("# + any(browsers.map { DiveView.quotable($0.name) } + ["the usual one"]) + #") "\"""#]
+            let acts = [#""click " thing"#, #""show " thing"#, #""type " words (" into " thing)? return?"#, #""clear " thing"#, #""set " thing " to " words"#,
+                        #""press " thing"#, #""scroll down""#, #""scroll up""#, #""open " name"#, #""quit " name"#,
+                        #""open folder \"" folder "\"""#, #""website \"" [a-z0-9./-]{3,60} "\"" browser?"#, #""search web " words browser?"#,
+                        #""window " place"#, #""mac \"" deed "\"""#, #""volume " [0-9]{1,3}"#, #""timer " [0-9]{1,3}"#, #""done""#, #""cannot""#, #""nothing""#] + (isFirst ? [#""wait""#] : [])
             var places = ["left", "right", "full", "middle", "minimized", "closed"]
             if world.displays > 1 { places += (1...world.displays).map { "to display \($0)" } }
-            rules.append("place ::= " + any(places + world.windows.map(\.app).filter { $0 != view.screen.app }.map { "beside \"\(DiveView.quotable($0))\"" }))
-            if !all.isEmpty { acts += [#""click " n"#, #""show " n"#]; rules.append("n ::= " + any(all)) }
-            if !fields.isEmpty { acts += [#""type \"" words "\" into " field return?"#, #""clear " field"#]; rules.append("field ::= " + any(fields)) }
-            if !sets.isEmpty { acts.append(#""set " set " to \"" words "\"""#); rules.append("set ::= " + any(sets)) }
-            return (["root ::= \"Goal: \" [^\\n]{2,140} \"\\nScreen: \" [^\\n]{2,200} \"\\nAction: \" act", "act ::= " + acts.joined(separator: " | ")] + rules).joined(separator: "\n") + "\n"
+            places += world.windows.map(\.app).filter { $0 != front }.map { "beside \"\(DiveView.quotable($0))\"" }
+            let rules = [#"root ::= "Goal: " [^\n]{2,140} "\nScreen: " [^\n]{2,200} "\nAction: " act"#, "act ::= " + acts.joined(separator: " | "),
+                         #"thing ::= (("# + any(DiveView.kinds) + #") " ")? name"#,
+                         #"name ::= "\"" [^"\n]{1,70} "\"""#, #"words ::= "\"" [^"\n]{1,300} "\"""#, #"return ::= " then return""#,
+                         "folder ::= " + any(Deed.Folder.allCases.map { $0.rawValue.capitalized }), "deed ::= " + any(Deed.all.map(\.says)), "place ::= " + any(places),
+                         #"browser ::= " in \"" ("# + any(browsers.map { DiveView.quotable($0.name) } + ["the usual one"]) + #") "\"""#]
+            return rules.joined(separator: "\n") + "\n"
         }
 
         private static func literal(_ text: String) -> String {
@@ -200,28 +253,41 @@ struct DiveMind: Sendable {
             }
             // Quoted parts are at odd places: verb, quoted, rest, quoted, rest.
             let parts = action.split(separator: "\"", omittingEmptySubsequences: false).map(String.init)
-            let words = parts[0].split(separator: " ").map(String.init), first = parts.count > 1 ? parts[1] : "", rest = parts.count > 2 ? parts[2] : ""
-            func entry(_ words: [String]) -> DiveView.Entry? {
-                words.lazy.compactMap { Int($0) }.first.flatMap { view.entries.indices.contains($0 - 1) ? view.entries[$0 - 1] : nil }
+            let words = parts[0].split(separator: " ").map(String.init), first = parts.count > 1 ? parts[1] : "", second = parts.count > 3 ? parts[3] : nil
+            func app(_ name: String) -> AppEntry? { apps.first { DiveView.quotable($0.name).lowercased() == name.lowercased() } }
+            func missing(_ name: String, _ kind: String = "", _ kinds: [ScreenItem.Kind] = ScreenItem.Kind.allCases) -> Step {
+                .missing(Missing(action: action, name: name, kind: kind, near: view.names(near: name, among: kinds)))
             }
-            func app(_ name: String) -> AppEntry? { apps.first { DiveView.quotable($0.name) == name } }
-            let own = entry(words), number = words.last.flatMap(Int.init), browser = parts.count > 3 ? app(parts[3]) : nil
-            func on(_ act: (Int) -> Act, _ verb: String, _ more: String = "") -> Step? { own.map { .act(act($0.index), text: "\(verb) \"\($0.name)\"\(more)") } }
+            func missingApp() -> Step { .missing(Missing(action: action, name: first, isApp: true)) }
+            func on(_ act: (Int) -> Act, _ verb: String) -> Step {
+                view.entry(called: first).map { .act(act($0.index), text: "\(verb) \"\($0.name)\"") } ?? missing(first)
+            }
             func plain(_ act: Act?) -> Step? { act.map { .act($0, text: action) } }
+            let number = words.last.flatMap(Int.init), browser = second.flatMap(app)
             switch words.first {
             case "click": return on(Act.press, "click")
             case "show": return on(Act.show, "show")
-            case "clear": return on(Act.clear, "clear")
-            case "set": return on({ .set($0, first) }, "set", " to \"\(first)\"")
+            // Getting to something clicks it, and only "click" asks first about "Send": these take nothing but their own kinds.
+            case "clear":
+                guard let field = view.entry(called: first, among: [.field]) else { return missing(first, "text field ", [.field]) }
+                return .act(.clear(field.index), text: "clear \"\(field.name)\"")
+            case "set":
+                let kinds: [ScreenItem.Kind] = [.slider, .popup], value = second ?? ""
+                guard let control = view.entry(called: first, among: kinds) else { return missing(first, "slider or pop-up menu ", kinds) }
+                return .act(.set(control.index, value), text: "set \"\(control.name)\" to \"\(value)\"")
             case "type":
-                let field = entry(rest.split(separator: " ").map(String.init)), typed = DiveMind.exact(first, in: said), sends = rest.hasSuffix("then return")
+                let field = second.flatMap { view.entry(called: $0, among: [.field]) }, typed = DiveMind.exact(first, in: said), sends = action.hasSuffix("then return")
+                if let second, field == nil { return missing(second, "text field ", [.field]) }
                 return .act(.type(typed, into: field?.index, thenReturn: sends),
                             text: "type \"\(typed)\"" + (field.map { " into \"\($0.name)\"" } ?? "") + (sends ? " then return" : ""))
-            case "press": return plain(Key(rawValue: first).map(Act.key))
+            // Gemma says "press" for a key and for a button. "Delete" is the button when there is one: that one asks first.
+            case "press":
+                if words.count == 1, let key = Key(rawValue: first) ?? (view.entry(called: first) == nil ? Key(rawValue: first.lowercased()) : nil) { return plain(.key(key)) }
+                return on(Act.press, "click")
             case "scroll": return plain(.scroll(down: action.hasSuffix("down")))
             case "open" where words.last == "folder": return plain(Deed.Folder(rawValue: first.lowercased()).map(Act.folder))
-            case "open": return plain(app(first).map(Act.open))
-            case "quit": return plain(app(first).map(Act.quit))
+            case "open": return plain(app(first).map(Act.open)) ?? missingApp()
+            case "quit": return plain(app(first).map(Act.quit)) ?? missingApp()
             case "website": return plain(.website(first, in: browser))
             case "search": return plain(.search(first, in: browser))
             case "volume": return plain(number.map { .volume(min(100, $0)) })

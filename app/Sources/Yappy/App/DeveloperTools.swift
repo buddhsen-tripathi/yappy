@@ -52,12 +52,15 @@ enum DeveloperTools {
         struct Question: Decodable {
             let screen: ScreenSnapshot, said: String
             let world: DiveWorld?, goal: String?, done: [String]?, earlier: [DiveMind.Earlier]?
+            /// What the screen was before the last action, and what it was told is missing.
+            let before: ScreenSnapshot?, missing: String?
         }
         struct Reply: Encodable {
             var act: String
             var goal: String?
             var seen: String?
             var index: Int?
+            var told: String?
             var ms: Int?
         }
         Task.detached {
@@ -68,16 +71,21 @@ enum DeveloperTools {
                 var reply: Reply
                 do {
                     let q = try JSONDecoder().decode(Question.self, from: Data(line.utf8)), started = ContinuousClock.now
-                    let errand = DiveMind.Errand(said: q.said, goal: q.goal, done: q.done ?? [], earlier: q.earlier ?? [])
+                    var errand = DiveMind.Errand(said: q.said, goal: q.goal, done: q.done ?? [], earlier: q.earlier ?? [])
+                    if let before = q.before, let last = q.done?.last { errand.changed = DiveMind.change(after: last, from: before, to: q.screen) }
+                    errand.missing = q.missing
                     let answer = try await mind.next(errand, on: q.screen, in: q.world ?? DiveWorld())
                     reply = Reply(act: "\(answer.step)", goal: answer.goal, seen: answer.seen,
                                   ms: DictationController.milliseconds(from: started, to: .now))
-                    if case .act(let act, let text) = answer.step {
+                    switch answer.step {
+                    case .missing(let missing): (reply.act, reply.told) = ("missing \(missing.action)", missing.told)
+                    case .act(let act, let text):
                         reply.act = text
                         switch act {
                         case .press(let i), .show(let i), .clear(let i), .set(let i, _), .type(_, .some(let i), _): reply.index = i
                         default: break
                         }
+                    default: break
                     }
                 } catch { reply = Reply(act: "error \(error)") }
                 if let data = try? JSONEncoder().encode(reply) { print(String(decoding: data, as: UTF8.self)) }
